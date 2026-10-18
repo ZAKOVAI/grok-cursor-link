@@ -659,6 +659,7 @@ class FakeCDP(threading.Thread):
         self._pressable = None
         self.mouse = []
         self.card = None            # approval card: {"buttons": [...], "command": ..., "note": ...}
+        self.linger = None          # card left on screen after a click, when the edit already applied
         self.card_clicks = []
         self.slash_commands = ["/explain", "/code-review"]
         self.pill = None            # command picked from the slash menu
@@ -761,7 +762,10 @@ class FakeCDP(threading.Thread):
                     val = {"found": True, "n": 1, "hits": len(hit)}
                 else:
                     self.card_clicks.append(hit[0])
-                    self.card, self.status = None, "generating"
+                    if self.linger:
+                        self.card, self.status = dict(self.linger), "completed"
+                    else:
+                        self.card, self.status = None, "generating"
                     val = {"found": True, "n": 1, "hits": 1, "clicked": hit[0]}
             elif op == "status":
                 if self.submitted and self.flip_busy:
@@ -1151,6 +1155,18 @@ class Approval(SendBase):
         self.assertIn("would click 'Run'", p.stdout)
         self.assertEqual(f.card_clicks, [])
         self.assertEqual([t["text"] for t in f.tabs if t["selected"]], ["Fix login bug"])
+
+    def test_approve_lingering_edit_is_resolved(self):
+        """Accept applied the edit. The row stays, with its buttons disabled and the file change set."""
+        f = self.card_chat(card={"kind": "edit", "command": "Create b.py", "note": "",
+                                 "buttons": ["Reject", "Accept"]})
+        f.linger = {"kind": "edit", "command": "Create b.py", "buttons": ["Accept", "Reject"],
+                    "disabled": ["Accept", "Reject"], "status": "completed", "file_changed": True}
+        p = self.gc("approve", "--cdp", str(f.port), "--to", C2, "--action", "accept", "--verify", "2")
+        self.assertEqual(p.returncode, 0, p.stderr + p.stdout)
+        self.assertEqual(f.card_clicks, ["Accept"])
+        self.assertIn("card resolved; chat status: completed", p.stdout)
+        self.assertNotIn("still there", p.stderr)
 
     def test_approve_no_card(self):
         f = self.card_chat()

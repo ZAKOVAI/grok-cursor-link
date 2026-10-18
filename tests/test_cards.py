@@ -115,6 +115,27 @@ class Actionable(unittest.TestCase):
         self.assertEqual(gc_send.actionable([]), [])
         self.assertEqual(gc_send.actionable([None, "x", {"kind": "run"}]), [])
 
+    def test_lingering_edits_from_the_fixture_do_not_count(self):
+        import gc_card_events
+        doc = _load(os.path.join("cards", "lingering-edits.json"))
+        cards = doc["cards"]
+        self.assertEqual(len(cards), 11)
+        live = [c for c in cards if not gc_send.card_resolved(c)]
+        self.assertEqual(live, [cards[-1]])
+        self.assertEqual(gc_send.actionable(cards), [cards[-1]])
+        self.assertTrue(gc_send.card_resolved(
+            {"kind": "edit", "buttons": ["Accept", "Reject"], "disabled": ["Accept", "Reject"]}))
+        self.assertTrue(gc_send.card_resolved(
+            {"kind": "create", "buttons": ["Accept"], "file_changed": True}))
+        self.assertFalse(gc_send.card_resolved(
+            {"kind": "edit", "buttons": ["Accept"], "status": ""}))
+        ping = gc_card_events.approval_payload(
+            "c1", {"cards": cards, "title": "Fix", "workspace": "app"},
+            "Fix", "app", "t0", lambda s: s)
+        self.assertEqual(ping["expect"], "npm test")
+        self.assertNotIn("11 cards", ping["note"])
+        self.assertNotIn("cards;", ping["note"])
+
 
 class PendingIdentity(test_send.SendBase):
     def setUp(self):

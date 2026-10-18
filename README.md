@@ -317,7 +317,7 @@ Needs CDP. When an agent waits on a Run / Skip or Accept / Reject card (backgrou
 
 - It refuses if the chat has 0 cards (exit 32), more than one, a missing button, or a card whose action doesn't contain `--expect TEXT` (exit 33).
 - It never clicks "Always Run" or "Always Allow".
-- It verifies the card is gone after the click.
+- It verifies the card is gone after the click. A row whose buttons are gone or disabled, or whose file change has landed, counts as resolved and is left out of the card count.
 - It never decides on its own: an assistant must show the card to you and get a yes for that card first.
 - `pending` and `approve --dry-run` put back the tab you had in view.
 

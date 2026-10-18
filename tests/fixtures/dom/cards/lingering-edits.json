@@ -1,0 +1,18 @@
+{
+  "version": "3.25.9",
+  "kind": "lingering-edits",
+  "note": "After Run/Accept the edit row stays. Buttons are gone or disabled, or the file change is recorded. One real card remains.",
+  "cards": [
+    {"kind": "edit", "command": "create a.py", "buttons": [], "disabled": ["Accept", "Reject"], "status": "completed", "file_changed": true},
+    {"kind": "edit", "command": "create b.py", "buttons": ["Accept", "Reject"], "disabled": ["Accept", "Reject"], "status": ""},
+    {"kind": "create", "command": "create c.py", "buttons": [], "status": "completed", "file_changed": true},
+    {"kind": "edit", "command": "edit d.py", "buttons": [], "status": "applied"},
+    {"kind": "edit", "command": "edit e.py", "buttons": [], "disabled": ["Run", "Skip"], "status": "done"},
+    {"kind": "edit", "command": "edit f.py", "buttons": [], "status": "success", "file_changed": true},
+    {"kind": "edit", "command": "edit g.py", "buttons": ["Accept"], "disabled": ["Accept"], "status": ""},
+    {"kind": "edit", "command": "edit h.py", "buttons": [], "status": "completed"},
+    {"kind": "edit", "command": "edit i.py", "buttons": [], "file_changed": true, "status": ""},
+    {"kind": "edit", "command": "edit j.py", "buttons_disabled": true, "buttons": ["Accept", "Reject"], "status": ""},
+    {"kind": "run", "command": "npm test", "buttons": ["Skip", "Run"], "status": ""}
+  ]
+}

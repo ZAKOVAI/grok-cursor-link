@@ -1083,6 +1083,7 @@ const inputs = () => [...document.querySelectorAll(INPUT_SEL)].filter(vis);
 const groups = () => [...document.querySelectorAll('.editor-group-container')];
 const lbl = b => ((b.innerText || b.getAttribute('aria-label') || '').split('\n')[0] || '').replace(/\u23ce/g, '').trim();
 const GO = /^(Run|Allow|Accept)$/, NO = /^(Skip|Reject)$/;
+const liveBtn = b => !b.disabled && b.getAttribute('aria-disabled') !== 'true';
 // sha256-start
 function sha256hex(ascii) {
   function rightRotate(value, amount) { return (value >>> amount) | (value << (32 - amount)); }
@@ -1155,7 +1156,8 @@ const cards = async (bar) => {
       status: statusOf(chatId), command: clean(q.innerText).slice(0, 600), note: '', buttons: names, ready: ready}});
   }
   for (const foot of bar.querySelectorAll('[data-component="transcript-card-footer"]')) {
-    const btns = [...foot.querySelectorAll('button')].filter(vis);
+    const all = [...foot.querySelectorAll('button')].filter(vis);
+    const btns = all.filter(liveBtn);
     const names = btns.map(lbl);
     if (!names.some(n => GO.test(n)) || !names.some(n => NO.test(n))) continue;
     const root = foot.closest('[data-component="transcript-card-root"]') || foot.parentElement;
@@ -1169,10 +1171,15 @@ const cards = async (bar) => {
     const row = foot.closest('[data-tool-call-id]');
     out.push({root, btns, info: {kind: 'run', card_id: await sha16(chatId + command), options: [],
       status: (row && row.getAttribute('data-tool-status')) || '', command: command,
-      note: note.slice(0, 600), buttons: names}});
+      note: note.slice(0, 600), buttons: names,
+      disabled: all.filter(b => !liveBtn(b)).map(lbl)}});
   }
   for (const row of bar.querySelectorAll('[data-tool-call-id]')) {
-    if (row.querySelector('[data-component="transcript-card-footer"]')) continue;
+    const foot = row.querySelector('[data-component="transcript-card-footer"]');
+    if (foot) {
+      const live = [...foot.querySelectorAll('button')].filter(vis).filter(liveBtn).map(lbl);
+      if (live.some(n => GO.test(n)) && live.some(n => NO.test(n))) continue;
+    }
     const toolId = row.getAttribute('data-tool-call-id') || '';
     const toolStatus = row.getAttribute('data-tool-status') || '';
     const split = row.querySelector('[data-component="split-button"]');
@@ -1183,10 +1190,15 @@ const cards = async (bar) => {
         status: toolStatus, command: clean(root.innerText).slice(0, 600), note: '', buttons: btns.map(lbl)}});
       continue;
     }
-    const editRoot = row.querySelector('[data-component="transcript-card-root"]');
+    const editRoot = row.querySelector('[data-component="transcript-card-root"]') || foot;
     if (!editRoot) continue;
-    out.push({root: editRoot, btns: [], info: {kind: 'edit', card_id: toolId, options: [],
-      status: toolStatus, command: clean(editRoot.innerText).slice(0, 600), note: '', buttons: []}});
+    const all = foot ? [...foot.querySelectorAll('button')].filter(vis) : [];
+    const live = all.filter(liveBtn).map(lbl);
+    const dead = all.filter(b => !liveBtn(b)).map(lbl);
+    const applied = /^(completed|success|applied|done)$/i.test(toolStatus);
+    out.push({root: editRoot, btns: all.filter(liveBtn), info: {kind: 'edit', card_id: toolId, options: [],
+      status: toolStatus, command: clean(editRoot.innerText).slice(0, 600), note: '',
+      buttons: live, disabled: dead, file_changed: applied}});
   }
   return out;
 };
@@ -2293,11 +2305,46 @@ def _read_cards(ws, chat_id, wait):
         time.sleep(0.2)
 
 ACTIONABLE = {b for labels in CARD_ACTIONS.values() for b in labels}
+_APPLIED = {"completed", "success", "applied", "done"}
+
+def live_buttons(card):
+    """Enabled button labels. A disabled list, or buttons_disabled, removes those labels."""
+    if not isinstance(card, dict):
+        return []
+    if card.get("buttons_disabled") is True:
+        return []
+    disabled = {b for b in (card.get("disabled") or []) if isinstance(b, str)}
+    return [b for b in (card.get("buttons") or []) if isinstance(b, str) and b and b not in disabled]
+
+def card_resolved(card):
+    """An Edit/Create card is done when its buttons are gone or disabled, or the file change landed.
+
+    A live Run/Allow/Skip/Accept button keeps it open. Resolved rows must not count.
+    """
+    if not isinstance(card, dict):
+        return False
+    if card.get("resolved") or card.get("file_changed"):
+        return True
+    kind = card.get("kind") or ""
+    status = str(card.get("status") or "").strip().lower()
+    live = live_buttons(card)
+    if kind in ("edit", "create") and (not live or status in _APPLIED):
+        return True
+    disabled = card.get("disabled") or []
+    if not live and (disabled or card.get("buttons_disabled")):
+        return True
+    return False
 
 def actionable(cards):
     """Cards `approve` can act on: a live Run/Allow/Skip/Accept button. Finished edit rows and
     plan cards have none and must not count ("14 approval cards; refusing to guess")."""
-    return [c for c in cards or [] if isinstance(c, dict) and ACTIONABLE & set(c.get("buttons") or [])]
+    out = []
+    for card in cards or []:
+        if not isinstance(card, dict) or card_resolved(card):
+            continue
+        if ACTIONABLE & set(live_buttons(card)):
+            out.append(card)
+    return out
 
 def _card_line(chat, card):
     out = ["chat: %s %r" % (chat["id"][:8], safe_title(chat["title"])),
@@ -2446,8 +2493,11 @@ def cmd_approve(args, ctx):
                 deadline = time.time() + max(args.verify, 1)
                 while True:
                     snap = cdp_eval(ws, "cards", id=chat["id"]) or {}
-                    if snap.get("found") and not snap.get("cards"):
-                        steps.append("card gone; chat status: %s" % (snap.get("status") or "?"))
+                    raw = snap.get("cards") or []
+                    left = [c for c in raw if not card_resolved(c)]
+                    if snap.get("found") and not left:
+                        word = "card resolved" if raw else "card gone"
+                        steps.append("%s; chat status: %s" % (word, snap.get("status") or "?"))
                         break
                     if time.time() >= deadline:
                         raise SendAbort("unverified", "clicked %r but the card is still there after %ds"

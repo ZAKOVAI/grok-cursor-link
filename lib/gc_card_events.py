@@ -9,9 +9,14 @@ import gc_risk
 import gc_send
 
 
+def open_cards(cards):
+    """Cards still waiting. Resolved edit rows are not in the count."""
+    return [c for c in cards or [] if isinstance(c, dict) and not gc_send.card_resolved(c)]
+
+
 def pick_card(cards):
-    """First card that is not an edit row. None when every card is an edit."""
-    for card in cards or []:
+    """First card that is not an edit row or already resolved. None when nothing is waiting."""
+    for card in open_cards(cards):
         if card.get("kind") != "edit":
             return card
     return None
@@ -60,14 +65,15 @@ def stall_seconds(cfg):
 def approval_payload(cid, info, name, workspace, now, redact):
     """Ping dict, or None when the only cards are edits."""
     cards = info.get("cards") or []
+    waiting = open_cards(cards)
     card = pick_card(cards)
     if cards and card is None:
         return None
     cmd = gc_send.norm(card.get("command")) if card else ""
     if card:
         note = card.get("note") or ""
-        if len(cards) > 1:
-            note = ("%d cards; approve refuses until one is left. " % len(cards) + note).strip()
+        if len(waiting) > 1:
+            note = ("%d cards; approve refuses until one is left. " % len(waiting) + note).strip()
     else:
         note = "card is in a background tab; read it with `grok-cursor pending --to %s`" % cid
     risk, _why = gc_risk.tag(cmd)
