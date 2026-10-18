@@ -181,6 +181,24 @@ class Transcripts(WatchBase):
         self.tick(self.watcher())
         self.assertEqual([p["snippet"] for p in self.pings], ["done while down"])
 
+    def test_turn_ended_and_next_user_line_in_one_read_still_finishes(self):
+        """15:12 ET 2026-10-18: success turn_ended had no newline until the next user line."""
+        w = self.watcher()
+        self.tick(w)
+        body = user("do the thing") + bot("did it") + ended()
+        self.write(C1, body[:-1])
+        self.tick(w)
+        self.assertEqual(self.pings, [], "a turn_ended without its newline is not finished yet")
+        follow = user("grok-cursor: decision 86b96509 allowed; re-run: git status")
+        self.write(C1, body[-1:] + follow)
+        self.tick(w)
+        self.assertEqual(len(self.pings), 1)
+        ping = self.pings[0]
+        self.assertEqual(ping["event"], "finished")
+        self.assertEqual(ping["status"], "success")
+        self.assertFalse(ping["minor"])
+        self.assertEqual(ping["snippet"], "did it")
+
     def test_partial_line_waits(self):
         w = self.watcher()
         self.tick(w)

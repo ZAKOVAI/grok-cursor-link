@@ -350,6 +350,12 @@ class Watcher(object):
                 chunk = fh.read(info.st_size - st["offset"])
             cut = chunk.rfind(b"\n") + 1               # only whole lines
             pos = st["offset"]
+            # A finished turn_ended and the next user line can arrive in one read
+            # (the end line had no newline until the next prompt, or the watcher
+            # was behind). Emit that turn now. A user line on a later tick still
+            # clears pending, so a follow-up inside the debounce window is not a finish.
+            emit_now = []
+            saw_end = None
             for raw in chunk[:cut].splitlines(True):
                 pos += len(raw)
                 try:
@@ -360,13 +366,24 @@ class Watcher(object):
                     continue
                 if obj.get("type") == "turn_ended":
                     err = str(obj.get("error") or "")
-                    st["pending"] = None if err in SKIP_ERRORS else {
-                        "end": pos, "status": str(obj.get("status") or ""), "error": err[:300]}
+                    if err in SKIP_ERRORS:
+                        st["pending"] = None
+                        saw_end = None
+                    else:
+                        st["pending"] = {"end": pos, "status": str(obj.get("status") or ""), "error": err[:300]}
+                        saw_end = st["pending"]
                 elif obj.get("role") in ("user", "assistant"):
+                    if saw_end is not None and obj.get("role") == "user":
+                        emit_now.append(saw_end)
                     st["pending"] = None             # a new turn started: not done yet
+                    saw_end = None
                     st["in_turn"] = True
             st["offset"] += cut
             self.dirty = True
+            for item in emit_now:
+                self.finished(path, slug, cid, item)
+                if path in self.offsets:
+                    self.offsets[path]["in_turn"] = True
         p = st.get("pending")
         if p and time.time() - info.st_mtime >= self.debounce:
             st["pending"] = None

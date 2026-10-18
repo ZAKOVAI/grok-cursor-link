@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `grok-cursor model --to CHAT` reads and switches the live model picker (model, effort, context). `maxMode` is reported read-only, and `--show` / `--json` print `MAX MODE ON (expensive)` when it is on. The effort submenu tries `parameter-submenu-effort`, then `parameter-submenu-reasoning_effort`. Auto, Add Models, Fast, and any 1M or Max context are never clicked. A switch is checked from the trigger text and the context check mark, not from Cursor's database.
+- The watcher emits `finished` when a completed `turn_ended` and the next user line arrive in the same read. A follow-up that arrives on a later tick, still inside the debounce window, is still not a finish.
 
 ## v1.1.1 (2026-10-16)
 
