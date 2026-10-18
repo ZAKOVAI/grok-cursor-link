@@ -12,6 +12,8 @@ Mac) so it can see what you're doing in Cursor without copy-paste.
   grok-cursor targets [--ax]              chats/tabs you can send to
   grok-cursor send [--to CHAT|--new] [--repo PATH] [--headless|--cdp PORT] [--dry-run] "prompt"
                                           type a prompt into Cursor and press Return (macOS)
+  grok-cursor model --to CHAT [--show|--list|MODEL [--effort LEVEL] [--context SIZE]] [--json] [--cdp PORT]
+                                          read or switch the model picker; maxMode is read-only
   grok-cursor ax-dump [--grep RX]         Cursor's accessibility tree (selector tuning)
   grok-cursor events [--since 30m] [--json]   gate / decision / watch events
   grok-cursor mode away|present|status    gate mode (the human runs this)
@@ -25,7 +27,7 @@ Mac) so it can see what you're doing in Cursor without copy-paste.
   grok-cursor watch [run|install|uninstall|status|logs] [--dry-run] [--include-scratch]
                                           webhook ping when any chat finishes or needs approval
 
-Everything except `send` and `approve` is read-only. `send` acts on your Mac: only run it
+Everything except `send`, `approve`, and `model` is read-only. `send` acts on your Mac: only run it
 after a human has approved the exact prompt and target. Local only. Python 3 standard library. https://cursor.com/docs/hooks
 """
 import argparse
@@ -562,6 +564,10 @@ def cmd_ax_dump(args):
 def cmd_pending(args):
     return _gc_send().cmd_pending(args, _ctx())
 
+
+def cmd_model(args):
+    return _lib("gc_model").cmd_model(args, _ctx())
+
 def cmd_approve(args):
     return _gc_send().cmd_approve(args, _ctx())
 
@@ -916,6 +922,22 @@ def build_parser():
     sp.add_argument("--cdp", type=int, metavar="PORT", help="DevTools port (default 9222)")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_pending)
+
+    sp = sub.add_parser(
+        "model",
+        help="read or switch a chat's model, effort, and context (maxMode is read-only)",
+        description="Read or switch a chat's model, effort, and context. maxMode is read-only. "
+                    "There is no --max flag. Auto, Add Models, and Fast are never clicked. "
+                    "1M and Max context are refused.")
+    sp.add_argument("--to", metavar="CHAT", required=True, help="chat id, id prefix, title, or a unique workspace name")
+    sp.add_argument("model", nargs="?", help="model name matched against the live picker (exact, then a unique prefix or substring)")
+    sp.add_argument("--show", action="store_true", help="print the trigger label and the last saved modelConfig; clicks nothing")
+    sp.add_argument("--list", action="store_true", help="open the picker and list live rows; clicks nothing inside the menu")
+    sp.add_argument("--effort", metavar="LEVEL", help="effort matched against that model's live options")
+    sp.add_argument("--context", metavar="SIZE", help="context size matched against the live list; 1M and Max are refused")
+    sp.add_argument("--json", action="store_true", help="print one JSON object")
+    sp.add_argument("--cdp", type=int, metavar="PORT", help="DevTools port (default 9222 when that port is open)")
+    sp.set_defaults(func=cmd_model)
 
     sp = sub.add_parser("approve", help="click Run/Skip/Accept on a chat's approval card (CDP; never 'Always')")
     sp.add_argument("--to", metavar="CHAT", help="chat id, id prefix, title, or a unique workspace name (default with --match: the decision's chat)")

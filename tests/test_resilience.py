@@ -262,6 +262,40 @@ class SelectorProbe(unittest.TestCase):
             gc_resilience.css_selector(".composer-bar[data-composer-id]"),
             ".composer-bar[data-composer-id]")
 
+    def test_existing_probe_tokens_resolve_as_before(self):
+        """The tag.class shortcut must not change any selector that already existed."""
+        expected = {
+            ".composer-bar[data-composer-id]": ".composer-bar[data-composer-id]",
+            "data-composer-status": "[data-composer-status]",
+            ".aislash-editor-input": ".aislash-editor-input",
+            '[contenteditable="true"].ProseMirror': '[contenteditable="true"].ProseMirror',
+            '[data-lexical-editor="true"]': '[data-lexical-editor="true"]',
+            '.composer-input [contenteditable="true"]': '.composer-input [contenteditable="true"]',
+            ".composer-tab": ".composer-tab",
+            '[role="tab"]': '[role="tab"]',
+            ".agent-sidebar-cell": ".agent-sidebar-cell",
+            ".composer-questionnaire-toolbar": ".composer-questionnaire-toolbar",
+            "composer-questionnaire-toolbar-option-label": ".composer-questionnaire-toolbar-option-label",
+            "[data-click-ready]": "[data-click-ready]",
+            "transcript-card-footer": '[data-component="transcript-card-footer"]',
+            "split-button": '[data-component="split-button"]',
+            "transcript-card-root": '[data-component="transcript-card-root"]',
+            "data-tool-call-id": "[data-tool-call-id]",
+            "data-tool-status": "[data-tool-status]",
+        }
+        probes = [token for token, _group in gc_resilience.PROBE]
+        for token, want in expected.items():
+            self.assertIn(token, probes)
+            self.assertEqual(gc_resilience.css_selector(token), want, token)
+        self.assertEqual(
+            gc_resilience.css_selector("button.vscode-model-picker__trigger"),
+            "button.vscode-model-picker__trigger")
+        self.assertEqual(gc_resilience.css_selector("not-a-tag.with-dot"), ".not-a-tag.with-dot")
+        quiet = gc_resilience.selector_part(gc_resilience.found_in_dom(self.doc["quiet"]))
+        self.assertTrue(quiet["ok"])
+        self.assertFalse(quiet["fatal"])
+        self.assertIn("model trigger not on screen", quiet["detail"])
+
     def test_question_screen_passes_and_a_quiet_window_passes(self):
         elements = self.doc["elements"]
         for token in self.LIVE_MISSING:

@@ -56,6 +56,9 @@ EXIT = {
     "no_accessibility": 24, "target": 25, "switch_unverified": 26,
     "input": 27, "cdp": 28, "clipboard": 29, "console": 30,
     "no_card": 32, "card": 33, "slash": 34,
+    # 40 and 41 belong to selftest (degraded / hooks). Do not reuse them.
+    "busy": 35, "model_not_found": 36, "model_ambiguous": 37,
+    "model_unverified": 38, "model_locked": 39, "spend_gate": 42,
 }
 
 # `/name rest`: a Cursor slash command. `name` must be a row in the slash menu.
@@ -1199,6 +1202,9 @@ const statusOf = id => {
   const b = document.querySelector('.composer-bar[data-composer-id="' + id + '"]');
   return (b && b.getAttribute('data-composer-status')) || '';
 };
+function modelRoot(id) {
+  return document.querySelector('.composer-bar[data-composer-id="' + id + '"]');
+}
 """
 JS = {
     "tabs": "const g = groups();"
@@ -1361,6 +1367,26 @@ def page_lib():
         return fh.read()
 
 
+def _js_body(op):
+    if op in JS:
+        return JS[op]
+    import gc_model
+    return gc_model.JS[op]
+
+
+def model_selector_js():
+    """CSS constants for the model-picker ops. Each env override follows GROK_CURSOR_CDP_TAB_SEL."""
+    spec = (
+        ("MODEL_TRIGGER", "GROK_CURSOR_CDP_MODEL_TRIGGER", "button.vscode-model-picker__trigger"),
+        ("MODEL_MENU", "GROK_CURSOR_CDP_MODEL_MENU", "[data-testid='selected-model-list-submenu']"),
+        ("MODEL_PICK", "GROK_CURSOR_CDP_MODEL_PICK", "[role='menuitem']"),
+        ("MODEL_PARAMS", "GROK_CURSOR_CDP_MODEL_PARAMS", "[data-testid='selected-model-parameters-submenu-menu']"),
+        ("MODEL_CLOSE", "GROK_CURSOR_CDP_MODEL_CLOSE", "button.vscode-model-picker__trigger"),
+    )
+    return " ".join("const %s = %s;" % (name, json.dumps(os.environ.get(env) or default))
+                    for name, env, default in spec)
+
+
 def cdp_js(op, **args):
     tab_sel = os.environ.get("GROK_CURSOR_CDP_TAB_SEL",
                              '[role="tab"], .composer-tab, .agent-sidebar-cell, [data-composer-id]')
@@ -1368,8 +1394,8 @@ def cdp_js(op, **args):
                              '.aislash-editor-input, [contenteditable="true"].ProseMirror, '
                              '[data-lexical-editor="true"], .composer-input [contenteditable="true"]')
     marker = json.dumps(dict(op=op, **args))
-    return "/*gc:%s*/(async () => {const TAB_SEL = %s, INPUT_SEL = %s;%s\nconst A = %s;\n%s\n})()" % (
-        marker, json.dumps(tab_sel), json.dumps(inp_sel), page_lib(), marker, JS[op])
+    return "/*gc:%s*/(async () => {const TAB_SEL = %s, INPUT_SEL = %s; %s%s\nconst A = %s;\n%s\n})()" % (
+        marker, json.dumps(tab_sel), json.dumps(inp_sel), model_selector_js(), page_lib(), marker, _js_body(op))
 
 
 def cdp_listening(port):

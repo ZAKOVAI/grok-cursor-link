@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `grok-cursor model --to CHAT` reads and switches the live model picker (model, effort, context). `maxMode` is reported read-only, and `--show` / `--json` print `MAX MODE ON (expensive)` when it is on. The effort submenu tries `parameter-submenu-effort`, then `parameter-submenu-reasoning_effort`. Auto, Add Models, Fast, and any 1M or Max context are never clicked. A switch is checked from the trigger text and the context check mark, not from Cursor's database.
+
 ## v1.1.1 (2026-10-16)
 
 - `--version` reports 1.1.1 from the VERSION file. The CLI and the hook both read that file.

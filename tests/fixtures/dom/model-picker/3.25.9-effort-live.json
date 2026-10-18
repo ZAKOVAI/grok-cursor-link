@@ -1,0 +1,14 @@
+{
+  "version": "3.25.9",
+  "kind": "model-picker",
+  "note": "Live effort submenu testid on 2026-10-18. The morning probe used parameter-submenu-reasoning_effort.",
+  "effort_menu": {
+    "testid": "parameter-submenu-effort",
+    "options": [
+      {"text": "Low", "checked": false},
+      {"text": "Medium", "checked": false},
+      {"text": "High", "checked": false},
+      {"text": "Extra High", "checked": true}
+    ]
+  }
+}

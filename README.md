@@ -228,6 +228,7 @@ It works with any assistant that can run shell commands on your machine, not jus
 | `grok-cursor targets [--all] [--ax] [--json]` | Open chat tabs you can `send --to` (read-only) |
 | `grok-cursor send [--to CHAT \| --new] [--repo P] [--headless \| --cdp PORT] [--dry-run] "prompt"` | Type a prompt into Cursor and submit it ([details](#sending-prompts-grok-cursor-send)) |
 | `grok-cursor pending --to CHAT [--json]` | Show the approval card a chat is waiting on (CDP, read-only) |
+| `grok-cursor model --to CHAT [--show \| --list \| MODEL [--effort LEVEL] [--context SIZE]] [--json] [--cdp PORT]` | Read or switch that chat's model, effort, and context. `--show` clicks nothing and labels the database copy as last saved. `--list` opens the menu and clicks nothing inside it. Max is read-only. When last-saved maxMode is on, `--show` and `--json` print `MAX MODE ON (expensive)`. 1M and Max context are refused. |
 | `grok-cursor approve --to CHAT --action run\|skip\|accept [--expect TEXT] [--back] [--dry-run]` | Click one button on that card; never "Always …" ([details](#approval-cards-pending--approve)) |
 | `grok-cursor ax-dump [--grep RX]` | Print Cursor's accessibility tree (to tune selectors) |
 | `grok-cursor awake [15m\|2h\|4h\|inf \| --until 23:00] [--json]` | Keep the Mac awake. Also `extend 30m`, `status`, `stop`, and `auto on` / `auto off`. `--json` prints one machine-readable line. No sudo. Auto holds while any watched chat is generating and releases 10 minutes after the last one finishes. |

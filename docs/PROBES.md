@@ -18,7 +18,7 @@ Probed on gc-scratch-1 only, then restored (Grok 4.7, effort High, context 256K,
 | --- | --- |
 | Trigger | `.composer-bar[data-composer-id=<id>] button.vscode-model-picker__trigger` (`aria-haspopup=menu`, `aria-expanded` true/false; text = model + effort, e.g. "Grok 4.7 High"). The menu points back with `aria-labelledby=<trigger id>`; the trigger has no `aria-controls` |
 | Parameters menu | `[data-testid=selected-model-parameters-submenu-menu]`: rows Fast (`menuitemcheckbox`, `aria-checked`), Context, Effort, Model (`menuitem[aria-haspopup=menu]`, label then value) |
-| Effort | `[data-testid=parameter-submenu-reasoning_effort]`: one `menuitem` per level |
+| Effort | `[data-testid=parameter-submenu-effort]`, then `[data-testid=parameter-submenu-reasoning_effort]`: one `menuitem` per level. The live 3.25.9 UI (checked again 2026-10-18) uses `parameter-submenu-effort`. The first probe recorded `parameter-submenu-reasoning_effort`; that id stays as the fallback |
 | Context | `[data-testid=parameter-submenu-context]`: one `menuitem` per size |
 | Active effort / context | `.ui-model-picker__param-check` inside the row |
 | Model list | `[data-testid=selected-model-list-submenu]`: search `input[placeholder="Search models"]` (focused on open, filters as you type), groups Auto / Cursor Models / Other Models / Add Models |

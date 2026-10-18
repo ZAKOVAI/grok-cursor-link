@@ -39,13 +39,23 @@ PROBE = (
     ("transcript-card-root", "card"),
     ("data-tool-call-id", "card"),
     ("data-tool-status", "card"),
+    ("button.vscode-model-picker__trigger", "model"),
 )
 
 
+_TAG_SELECTOR = re.compile(r"^(?:button|div|span|input|a)\.")
+
+
 def css_selector(token):
-    """querySelector string. A bare word is a class, data-* is an attribute, card pieces are components."""
+    """querySelector string. A bare word is a class, data-* is an attribute, card pieces are components.
+
+    A tag-plus-class token (`button.vscode-model-picker__trigger`) is already a selector.
+    Any other dotted token still gets the class prefix, same as before that case existed.
+    """
     token = (token or "").strip()
     if not token or token[0] in ".#[":
+        return token
+    if _TAG_SELECTOR.match(token):
         return token
     if token.startswith("data-"):
         return "[%s]" % token
@@ -307,6 +317,9 @@ def selector_part(found):
     cards.append("tool row seen" if tool else "tool row not on screen")
     tab = css_selector(".composer-tab")
     cards.append(".composer-tab seen" if _has(found, tab) else ".composer-tab not on screen")
+    trigger = css_selector("button.vscode-model-picker__trigger")
+    cards.append("model trigger seen" if _has(found, trigger) else "model trigger not on screen")
+
     detail = "; ".join(cards)
     if missing:
         detail = "missing " + ", ".join(missing) + "; " + detail
