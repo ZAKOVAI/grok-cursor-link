@@ -67,16 +67,18 @@ def load(path):
 
 
 def gate_timeout():
-    """hold + 5, from config.json or PROBES.md. 65 if neither can be read."""
+    """Longest decision wait plus 5s, so the hook outlives an away-mode hold. 305 if unreadable."""
     try:
         here = os.path.dirname(os.path.realpath(__file__))
         if here not in sys.path:
             sys.path.insert(0, here)
         import gc_events
         import gc_gate
-        return int(math.ceil(gc_gate.hold_seconds(gc_events.data_home()) + 5))
+        home = gc_events.data_home()
+        wait = max(gc_gate.hold_seconds(home), gc_gate.away_hold_seconds(home))
+        return int(math.ceil(wait + 5))
     except Exception:
-        return 65
+        return 305
 
 def _entry(script, event, timeout, fail_closed=False, matcher="", loop_limit=None):
     item = {"command": "%s %s" % (shlex.quote(script), event), "timeout": timeout}

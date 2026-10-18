@@ -439,10 +439,10 @@ def record(event, payload):
 def _on_timeout(signum, frame):
     event = sys.argv[1] if len(sys.argv) > 1 else ""
     if event in GATE_EVENTS:
-        msg = "grok-cursor: no decision in time; stop and wait for the human"
-        reply = {"permission": "deny", "user_message": msg}
+        user = "grok-cursor: no decision in time; stop and wait for the human"
+        reply = {"permission": "deny", "user_message": user}
         if event != "beforeReadFile":
-            reply["agent_message"] = msg
+            reply["agent_message"] = "grok-cursor: no decision in time; retry this command once"
         respond_json(reply)
     else:
         respond(event)
@@ -468,7 +468,10 @@ def main():
         signal.signal(signal.SIGALRM, _on_timeout)
         if event in GATE_EVENTS:
             try:
-                budget = int(math.ceil(_load_gate().hold_seconds(data_home()) + 2))
+                gate = _load_gate()
+                home = data_home()
+                wait = gate.away_hold_seconds(home) if gate.read_mode(home) == "away" else gate.hold_seconds(home)
+                budget = int(math.ceil(wait + 2))
             except Exception:
                 budget = TIME_BUDGET_SECONDS
             signal.alarm(max(1, budget))

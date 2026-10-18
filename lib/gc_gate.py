@@ -25,6 +25,7 @@ GATE_EVENTS = ("beforeShellExecution", "beforeMCPExecution", "beforeReadFile", "
 FILE_TOOLS = ("Read", "Write", "Delete", "Grep", "Glob", "ListDir")
 POLL_SECONDS = 0.05
 DEFAULT_TTL = 20 * 60
+AWAY_HOLD_DEFAULT = 5 * 60     # away mode waits for a decision; config away_hold overrides
 PROVED_CEILING = 90.0          # PROBES fact 2: a 90s hook was not killed
 
 _GC_SUB = re.compile(
@@ -82,6 +83,20 @@ def load_config(home):
     except (OSError, ValueError):
         return {}
     return cfg if isinstance(cfg, dict) else {}
+
+def away_hold_seconds(home):
+    """Seconds an away-mode decision waits. config.json away_hold, default 5 minutes.
+
+    Not capped by the present-mode probe ceiling. Zero, negative, or junk falls back to 5 minutes.
+    """
+    raw = load_config(home).get("away_hold", AWAY_HOLD_DEFAULT)
+    try:
+        seconds = float(raw)
+    except (TypeError, ValueError):
+        seconds = float(AWAY_HOLD_DEFAULT)
+    if seconds <= 0:
+        seconds = float(AWAY_HOLD_DEFAULT)
+    return seconds
 
 def hold_seconds(home):
     cfg = load_config(home)
@@ -429,12 +444,14 @@ def _expiry_reply(event, obj):
         user = "grok-cursor: waiting for the human on %s (%s)" % (obj["req_id"], obj.get("risk"))
         agent = "grok-cursor: held %s for the human; stop and wait, it will be resumed if approved" % obj["req_id"]
         return deny_reply(event, user, agent)
-    msg = "grok-cursor: no decision in time; stop and wait for the human"
-    return deny_reply(event, msg, msg)
+    user = "grok-cursor: no decision in time; stop and wait for the human"
+    agent = "grok-cursor: no decision in time; retry this command once"
+    return deny_reply(event, user, agent)
 
 def _poll(home, event, obj):
     path = decision_path(home, obj["req_id"])
-    deadline = time.monotonic() + hold_seconds(home)
+    wait = away_hold_seconds(home) if obj.get("mode") == "away" else hold_seconds(home)
+    deadline = time.monotonic() + wait
     while True:
         try:
             cur = load_decision(path)

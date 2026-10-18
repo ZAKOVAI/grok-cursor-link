@@ -97,9 +97,12 @@ class GateBase(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.home, ignore_errors=True)
 
-    def write_config(self, hold, ttl=1200):
+    def write_config(self, hold, ttl=1200, away_hold=None):
+        # Tests keep away_hold short. A config with no away_hold waits 5 minutes.
+        if away_hold is None:
+            away_hold = hold
         with open(os.path.join(self.gc, "config.json"), "w") as fh:
-            json.dump({"hold": hold, "ttl": ttl}, fh)
+            json.dump({"hold": hold, "ttl": ttl, "away_hold": away_hold}, fh)
 
     def write_mode(self, mode):
         with open(os.path.join(self.gc, "mode"), "w") as fh:
@@ -532,6 +535,33 @@ class Summary(GateBase):
         self.assertIn("touch /tmp/gc-a-test", p.stdout)
 
 class HoldDefault(GateBase):
+    def test_away_hold_defaults_to_five_minutes(self):
+        os.remove(os.path.join(self.gc, "config.json"))
+        self.assertEqual(gc_gate.away_hold_seconds(self.gc), 300)
+        with open(os.path.join(self.gc, "config.json"), "w") as fh:
+            json.dump({"away_hold": 90}, fh)
+        self.assertEqual(gc_gate.away_hold_seconds(self.gc), 90)
+        with open(os.path.join(self.gc, "config.json"), "w") as fh:
+            json.dump({"away_hold": "nope"}, fh)
+        self.assertEqual(gc_gate.away_hold_seconds(self.gc), 300)
+        with open(os.path.join(self.gc, "config.json"), "w") as fh:
+            json.dump({"away_hold": 0}, fh)
+        self.assertEqual(gc_gate.away_hold_seconds(self.gc), 300)
+
+    def test_away_expiry_tells_the_agent_to_retry_once(self):
+        self.write_mode("away")
+        with open(os.path.join(self.gc, "config.json"), "w") as fh:
+            json.dump({"hold": 30, "away_hold": 0.3, "ttl": 1200}, fh)
+        t0 = time.time()
+        body = self.hook("beforeShellExecution", shell("touch /tmp/gc-a-test"), timeout=4)
+        self.assertLess(time.time() - t0, 3)
+        self.assertEqual(body["permission"], "deny")
+        self.assertIn("no decision in time", body["user_message"])
+        self.assertEqual(body["agent_message"],
+                         "grok-cursor: no decision in time; retry this command once")
+        reply = gc_gate._expiry_reply("beforeShellExecution", {"decider": "grok", "req_id": "ab"})
+        self.assertIn("retry this command once", reply["agent_message"])
+
     def test_probes_default_and_fallback(self):
         os.remove(os.path.join(self.gc, "config.json"))
         self.assertEqual(gc_gate.hold_seconds(self.gc), 48)

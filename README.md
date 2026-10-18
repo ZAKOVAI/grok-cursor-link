@@ -183,6 +183,8 @@ On a watcher event:
 - Away, low risk, or suggest_always true: nothing to do.
 - Away, medium: run
     ~/.grok-cursor/bin/grok-cursor decide <id> <nonce> allow|deny --reason "<why>"
+  Away waits 5 minutes (config.json "away_hold", in seconds) before "no decision in time".
+  If that line says to retry once, run the same command one more time.
   If a run card is still up, then
     ~/.grok-cursor/bin/grok-cursor approve --match <id>
 - Away, high: if it is local work inside the repo, covered by a task me already approved, and git or a

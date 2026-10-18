@@ -532,7 +532,7 @@ class InstallUninstall(Base):
         sys.path.insert(0, os.path.join(ROOT, "lib"))
         import gc_gate
         import math as _math
-        gate_timeout = int(_math.ceil(gc_gate.hold_seconds(self.gc) + 5))
+        gate_timeout = int(_math.ceil(max(gc_gate.hold_seconds(self.gc), gc_gate.away_hold_seconds(self.gc)) + 5))
         for event, matcher in (("beforeShellExecution", ""), ("beforeMCPExecution", ""),
                                ("beforeReadFile", ""),
                                ("preToolUse", "Read|Write|Delete|Grep|Glob|ListDir")):
