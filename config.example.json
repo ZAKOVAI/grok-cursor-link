@@ -1,0 +1,9 @@
+{
+  "provider": {
+    "router": {
+      "base_url": "https://your-router.example/v1",
+      "api_key_env": "MY_ROUTER_KEY",
+      "models": ["your-router-model"]
+    }
+  }
+}

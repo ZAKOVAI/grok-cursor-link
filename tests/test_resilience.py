@@ -349,7 +349,7 @@ class FixDraft(unittest.TestCase):
             subprocess.check_call(["git", "checkout", "-q", "-b", "send"], cwd=repo)
             with open(os.path.join(repo, "README.txt"), "w", encoding="utf-8") as fh:
                 fh.write("x\n")
-            author = ["git", "-c", "user.email=dev@example.com", "-c", "user.name=Dev"]
+            author = ["git", "-c", "user.email=placeholder@example.com", "-c", "user.name=Dev"]
             subprocess.check_call(author + ["add", "README.txt"], cwd=repo)
             subprocess.check_call(author + ["commit", "-q", "-m", "init"], cwd=repo)
             before = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True)

@@ -1,7 +1,7 @@
 {
   "version": "3.24.12",
   "kind": "run",
-  "composer_id": "c644efb1-0000-4000-8000-0000000000a1",
+  "composer_id": "c1111111-0000-4000-8000-0000000000a1",
   "command": "npm test",
   "buttons": ["Skip", "Run"],
   "status": ""

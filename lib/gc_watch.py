@@ -4,7 +4,7 @@ response or shows an approval card. Read-only: it never types or clicks.
 Sources:
   transcripts  ~/.cursor/projects/*/agent-transcripts/<id>/<id>.jsonl. A turn is done when the
                file ends with {"type":"turn_ended",...} and has been quiet for DEBOUNCE seconds.
-  CDP          every open Cursor window on 127.0.0.1:9222. A chat tab with the question-mark
+  CDP          every open Cursor window on 127.0.0.1, port 9222. A chat tab with the question-mark
                badge, or an in-view approval card, is "approval_needed". CDP down = transcripts only.
 
 State (offsets, pinged cards) lives in ~/.grok-cursor/watch-state.json, so a restart doesn't re-ping.

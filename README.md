@@ -231,6 +231,9 @@ It works with any assistant that can run shell commands on your machine, not jus
 | `grok-cursor send [--to CHAT \| --new] [--repo P] [--headless \| --cdp PORT] [--dry-run] "prompt"` | Type a prompt into Cursor and submit it ([details](#sending-prompts-grok-cursor-send)) |
 | `grok-cursor pending --to CHAT [--json]` | Show the approval card a chat is waiting on (CDP, read-only) |
 | `grok-cursor model --to CHAT [--show \| --list \| MODEL [--effort LEVEL] [--context SIZE]] [--json] [--cdp PORT]` | Read or switch that chat's model, effort, and context. `--show` clicks nothing and labels the database copy as last saved. `--list` opens the menu and clicks nothing inside it. Max is read-only. When last-saved maxMode is on, `--show` and `--json` print `MAX MODE ON (expensive)`. 1M and Max context are refused. |
+| `grok-cursor provider status [--json] [--cdp PORT]` | Read the OpenAI API-key toggle, the base-URL toggle, and whether a base URL is present. Clicks nothing inside the form. |
+| `grok-cursor provider use NAME [--to CHAT] [--json] [--cdp PORT]` | Turn both toggles on and type `provider.NAME.base_url`. Optional `api_key_env` types a key. Optional `models` enables those picker names; `--to` also selects the first one. |
+| `grok-cursor provider cursor [--json] [--cdp PORT]` | Turn both toggles off. Leaves the key field and the URL text as they are. |
 | `grok-cursor approve --to CHAT --action run\|skip\|accept [--expect TEXT] [--back] [--dry-run]` | Click one button on that card; never "Always …" ([details](#approval-cards-pending--approve)) |
 | `grok-cursor ax-dump [--grep RX]` | Print Cursor's accessibility tree (to tune selectors) |
 | `grok-cursor awake [15m\|2h\|4h\|inf \| --until 23:00] [--json]` | Keep the Mac awake. Also `extend 30m`, `status`, `stop`, and `auto on` / `auto off`. `--json` prints one machine-readable line. No sudo. Auto holds while any watched chat is generating and releases 10 minutes after the last one finishes. |
@@ -268,6 +271,22 @@ Done: added a dark mode toggle in src/settings.tsx plus a test.
 - `working`: a prompt was submitted
 - `done`, `aborted`, `error`: how the turn ended
 - `ended`: the chat was closed mid-turn
+
+## Provider (`grok-cursor provider`)
+
+Cursor can send OpenAI-compatible requests to your own endpoint. The endpoint lives in `~/.grok-cursor/config.json` under `provider.<name>`, not in this repo. Copy `config.example.json` and replace the placeholders. Do not commit `config.json`.
+
+Three ways to use it:
+
+1. **URL only.** Your key is already saved in Cursor. Set `provider.router.base_url`. `provider use router` turns on "Use OpenAI API Key" (if it was off) and "Override OpenAI Base URL", then replaces the base URL field. The key field is not read or typed.
+2. **URL and key.** Also set `provider.router.api_key_env` to the name of an environment variable (for example `MY_ROUTER_KEY`) when the key is not already saved. The command types that variable's value into the key field and never prints it.
+3. **Model switch only.** Skip `provider` and run `grok-cursor model --to CHAT MODEL`. That only changes the model picker for one chat.
+
+`provider status` prints the two toggles and `base_url: [set]` or `base_url: [empty]`. `provider cursor` turns both toggles off and does not change the key or the URL text. If `models` is a list of picker names, `provider use` enables those rows. Add `--to CHAT` to also select the first name in that chat. The model command stays available on its own.
+
+Safety: the command refuses, and clicks nothing, when any chat is mid-turn. It checks the toggles again afterward, and checks the base URL's length and a prefix inside the page. On a mismatch it restores the previous toggles and the previous base URL, then exits nonzero. Logs say `base_url: [set]` and `api_key: [unchanged]` or `api_key: [set]`. They never include the URL or the key.
+
+The leak check can also read extra strings from an untracked file. Set `GC_PRIVATE_PATTERNS` to that file, or leave it unset to use `~/.grok-cursor/private-patterns.txt`. One pattern per line. Lines starting with `#` are comments. If the file is missing, that step is skipped. This repo does not create or edit that file.
 
 ## Sending prompts (`grok-cursor send`)
 

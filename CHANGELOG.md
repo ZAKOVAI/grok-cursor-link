@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `provider status` reads the OpenAI API-key and base-URL toggles. `provider use NAME` turns both on and types `provider.NAME.base_url` from config.json. `provider cursor` turns both off. The key field is never read. The base URL is logged only as `base_url: [set]`. A mismatch rolls back. Any mid-turn chat refuses the command before a click.
 - Away mode waits 5 minutes for a decision (`config.json` `away_hold`, in seconds). When that wait expires, the agent is told to retry the command once.
 - `approve` treats an Edit/Create card as resolved when its buttons are gone or disabled, or the file change has landed, instead of exiting 23 while the row lingers. Resolved rows are left out of the watcher card count.
 - `grok-cursor model --to CHAT` reads and switches the live model picker (model, effort, context). `maxMode` is reported read-only, and `--show` / `--json` print `MAX MODE ON (expensive)` when it is on. The effort submenu tries `parameter-submenu-effort`, then `parameter-submenu-reasoning_effort`. Auto, Add Models, Fast, and any 1M or Max context are never clicked. A switch is checked from the trigger text and the context check mark, not from Cursor's database.

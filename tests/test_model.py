@@ -13,7 +13,7 @@ import gc_model  # noqa: E402
 import test_send  # noqa: E402
 from test_send import C2, SendBase  # noqa: E402
 
-SYFTR = "9654d0a7-1111-4111-8111-111111111111"
+SYFTR = "c5555555-0000-4000-8000-000000000005"
 
 
 class ModelCDP(test_send.FakeCDP):
@@ -391,11 +391,11 @@ class ModelCmd(SendBase):
         self.add_header(SYFTR, "Syftr App Boss V3")
         fake.tabs = [{"id": SYFTR, "text": "Syftr App Boss V3", "selected": True, "group": 0}]
         fake.status = "generating"
-        shown = self.gc("model", "--show", "--cdp", str(fake.port), "--to", "9654d0a7")
+        shown = self.gc("model", "--show", "--cdp", str(fake.port), "--to", "c5555555")
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn("trigger:", shown.stdout)
         self.assertEqual(fake.model_clicks, [])
-        refused = self.gc("model", "--cdp", str(fake.port), "--to", "9654d0a7", "GPT-5")
+        refused = self.gc("model", "--cdp", str(fake.port), "--to", "c5555555", "GPT-5")
         self.assertEqual(refused.returncode, 35, refused.stderr)
         self.assertIn("nothing clicked", refused.stderr)
         self.assertEqual(fake.model_clicks, [])

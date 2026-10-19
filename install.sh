@@ -90,6 +90,7 @@ cp "$SRC_DIR/lib/gc_resilience.py" "$GC_HOME/bin/gc_resilience.py"
 cp "$SRC_DIR/lib/gc_outbox.py" "$GC_HOME/bin/gc_outbox.py"
 cp "$SRC_DIR/lib/gc_awake.py" "$GC_HOME/bin/gc_awake.py"
 cp "$SRC_DIR/lib/gc_model.py" "$GC_HOME/bin/gc_model.py"
+cp "$SRC_DIR/lib/gc_provider.py" "$GC_HOME/bin/gc_provider.py"
 cp "$SRC_DIR/uninstall.sh" "$GC_HOME/bin/uninstall.sh"
 mkdir -p "$GC_HOME/docs"
 cp "$SRC_DIR/docs/PROBES.md" "$GC_HOME/docs/PROBES.md"   # gc_gate reads hold + resume facts from here

@@ -16,7 +16,7 @@ doubt, it aborts.
 Strategies:
   ax  (default)  AX tree + clipboard paste (clipboard saved and restored)
                  or Cursor's prefill deep link, then Return.
-  cdp (primary)  Chrome DevTools Protocol on 127.0.0.1:9222 when that port is
+  cdp (primary)  Chrome DevTools Protocol on 127.0.0.1, port 9222, when that port is
                  open. Skips frontmost and Accessibility. Lock, the selected
                  chat, an empty input, and the prompt landing in that input
                  are read from the page. AX is the fallback when the port is down.
@@ -59,6 +59,7 @@ EXIT = {
     # 40 and 41 belong to selftest (degraded / hooks). Do not reuse them.
     "busy": 35, "model_not_found": 36, "model_ambiguous": 37,
     "model_unverified": 38, "model_locked": 39, "spend_gate": 42,
+    "provider_config": 43, "provider_unverified": 44,
 }
 
 # `/name rest`: a Cursor slash command. `name` must be a row in the slash menu.
@@ -1978,7 +1979,7 @@ class Sender(object):
         time.sleep(delay(1.5))
         self.step("prompt prefilled via deep link")
 
-    # -- CDP strategy (primary when 127.0.0.1:9222 is open)
+    # -- CDP strategy (primary when 127.0.0.1 port 9222 is open)
     def run_cdp(self):
         plat = os.environ.get("GROK_CURSOR_PLATFORM", sys.platform)
         if self.a.new:

@@ -37,3 +37,18 @@ After choosing an effort or context option the parameters menu stays open. After
 **Timing.** Trigger to parameters menu: 12-23 ms. Submenu render after its row click: 1-73 ms (the model list is the slowest).
 
 **Cmd+/** (`composer.openModelToggle`) with the composer focused opens the same parameters menu and the model list together (64 ms) with the search box. Cmd+Shift+/ was not tested.
+
+## Provider settings (Cursor 3.25.9, probed 2026-10-18)
+
+Probed read-only in the idle `gc-probe` window. The gear and the Models row were clicked. The two OpenAI toggles were not clicked. Their live on/off state was not in the text this probe could read, so `provider` finds them by label at run time and does not record a checked state here.
+
+| Element | Selector |
+| --- | --- |
+| Open settings | `a.action-label.codicon-settings-gear[aria-label="Open Cursor Settings"]`. JS `element.click()`. Close the editor tab whose `aria-label` contains `Cursor Settings` via `.tab-close` or `.codicon-close` |
+| Models row | `.cursor-settings-sidebar-cell-label` whose text is `Models`; click its parent `div.cursor-settings-sidebar-cell.cursor-settings-sidebar-nav-cell` |
+| Pane scroller | `.cursor-settings-pane-outer-wrapper` (`scrollTop = scrollHeight`, then `scrollIntoView()` on the `API Keys` heading). Not the workbench, and not `.cursor-settings-sidebar` |
+| Use OpenAI API Key | leaf text `Use OpenAI API Key`, then the nearest `[role=switch]` / checkbox. `aria-checked` is the state. The password input on that row is the key field and is never read |
+| Override OpenAI Base URL | leaf text `Override OpenAI Base URL`, then the nearest switch. The text or url input on that row is the base URL field. Its value is never printed |
+| Model row switch | `[role=switch][aria-label="<name> enabled"]` |
+
+`provider use` turns both switches on and replaces the base URL from `provider.<name>.base_url`. `provider cursor` turns both switches off and leaves the field text alone.

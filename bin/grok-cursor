@@ -14,6 +14,8 @@ Mac) so it can see what you're doing in Cursor without copy-paste.
                                           type a prompt into Cursor and press Return (macOS)
   grok-cursor model --to CHAT [--show|--list|MODEL [--effort LEVEL] [--context SIZE]] [--json] [--cdp PORT]
                                           read or switch the model picker; maxMode is read-only
+  grok-cursor provider status|use NAME|cursor [--json] [--cdp PORT]
+                                          OpenAI-compatible endpoint from config.json; status is read-only
   grok-cursor ax-dump [--grep RX]         Cursor's accessibility tree (selector tuning)
   grok-cursor events [--since 30m] [--json]   gate / decision / watch events
   grok-cursor mode away|present|status    gate mode (the human runs this)
@@ -27,7 +29,7 @@ Mac) so it can see what you're doing in Cursor without copy-paste.
   grok-cursor watch [run|install|uninstall|status|logs] [--dry-run] [--include-scratch]
                                           webhook ping when any chat finishes or needs approval
 
-Everything except `send`, `approve`, and `model` is read-only. `send` acts on your Mac: only run it
+Everything except `send`, `approve`, `model`, and `provider use` / `provider cursor` is read-only. `send` acts on your Mac: only run it
 after a human has approved the exact prompt and target. Local only. Python 3 standard library. https://cursor.com/docs/hooks
 """
 import argparse
@@ -568,6 +570,10 @@ def cmd_pending(args):
 def cmd_model(args):
     return _lib("gc_model").cmd_model(args, _ctx())
 
+
+def cmd_provider(args):
+    return _lib("gc_provider").cmd_provider(args, _ctx())
+
 def cmd_approve(args):
     return _gc_send().cmd_approve(args, _ctx())
 
@@ -938,6 +944,29 @@ def build_parser():
     sp.add_argument("--json", action="store_true", help="print one JSON object")
     sp.add_argument("--cdp", type=int, metavar="PORT", help="DevTools port (default 9222 when that port is open)")
     sp.set_defaults(func=cmd_model)
+
+    sp = sub.add_parser(
+        "provider",
+        help="point Cursor at a configured OpenAI-compatible endpoint, or turn that off",
+        description="status reads the two OpenAI toggles and whether a base URL is present. "
+                    "use NAME turns both toggles on and types provider.NAME.base_url from config.json. "
+                    "cursor turns both toggles off. The API key field is never read. "
+                    "The base URL is never printed. A mismatch rolls back.")
+    psp = sp.add_subparsers(dest="provider_action", required=True)
+    st = psp.add_parser("status", help="read the toggles; click nothing inside the form")
+    st.add_argument("--json", action="store_true")
+    st.add_argument("--cdp", type=int, metavar="PORT", help="DevTools port (default 9222 when that port is open)")
+    st.set_defaults(func=cmd_provider)
+    use = psp.add_parser("use", help="turn the OpenAI toggles on and type that provider's base URL")
+    use.add_argument("name", help="key under provider in config.json")
+    use.add_argument("--to", metavar="CHAT", help="also switch this chat to the first configured model name")
+    use.add_argument("--json", action="store_true")
+    use.add_argument("--cdp", type=int, metavar="PORT", help="DevTools port (default 9222 when that port is open)")
+    use.set_defaults(func=cmd_provider)
+    cur = psp.add_parser("cursor", help="turn both OpenAI toggles off; leave the key and URL text alone")
+    cur.add_argument("--json", action="store_true")
+    cur.add_argument("--cdp", type=int, metavar="PORT", help="DevTools port (default 9222 when that port is open)")
+    cur.set_defaults(func=cmd_provider)
 
     sp = sub.add_parser("approve", help="click Run/Skip/Accept on a chat's approval card (CDP; never 'Always')")
     sp.add_argument("--to", metavar="CHAT", help="chat id, id prefix, title, or a unique workspace name (default with --match: the decision's chat)")

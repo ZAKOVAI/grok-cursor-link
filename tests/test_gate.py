@@ -668,9 +668,9 @@ class HumanTurn(GateBase):
         816554a2 for `git diff --check && git add ...` in away mode. Must now allow."""
         import time as _t
         self.write_mode("away")
-        cid = "9654d0a7-88e8-46d4-b6d5-ce2b102f0357"
+        cid = "11111111-2222-4333-8444-555555555555"
         os.makedirs(os.path.join(self.gc, "turns"), exist_ok=True)
-        with open(gc_gate._legacy_turn_path(self.gc, cid), "w") as fh:         # exactly what was on disk
+        with open(gc_gate._legacy_turn_path(self.gc, cid), "w") as fh:         # pre-1.0.1 turn file shape
             json.dump({"origin": "human", "via": "typed", "ts": _t.time() - 46 * 60}, fh)
         cmd = "git diff --check && git add SiftUITests/LibraryUITests.swift docs/CHECKLIST.md && git commit -m x"
         body = self.hook("beforeShellExecution", shell(cmd, cid=cid))
