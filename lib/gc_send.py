@@ -236,6 +236,13 @@ def keys(spec):
                         "that runs this command." % (spec, (p.stderr.strip() if p else "osascript missing")))
 
 
+def click_at(x, y):
+    """Left-click screen coordinates via System Events (Cursor must be frontmost)."""
+    p = osa('tell application "System Events" to tell process %s to click at {%d, %d}' % (
+        applescript_str(app_name()), int(x), int(y)))
+    return ok(p)
+
+
 # ------------------------------------------------------------------ clipboard
 
 _TEXT_TYPES = ("utf8", "ut16", "string", "text", "styl", "public.utf8-plain-text", "public.utf16-plain-text",
@@ -639,9 +646,12 @@ class CursorAX(object):
         self.manual = be.enable(self.app)
         self.window_hint = window_hint
         self.INPUT_CLASS = os.environ.get(
-            "GROK_CURSOR_INPUT_CLASS", r"aislash-editor-input|composer-input|chat-input|ProseMirror|tiptap|lexical")
+            "GROK_CURSOR_INPUT_CLASS",
+            r"aislash-editor-input|composer-input|chat-input|ProseMirror|tiptap|lexical|"
+            r"ui-prompt-input-editor")
         self.INPUT_HINT = os.environ.get(
-            "GROK_CURSOR_INPUT_HINT", r"(?i)plan, search|add a follow-?up|ask anything|message|agent|chat|composer")
+            "GROK_CURSOR_INPUT_HINT",
+            r"(?i)plan, (?:search|build)|add a follow-?up|ask anything|message|agent|chat|composer|prompt")
         self.TAB_CLASS = os.environ.get(
             "GROK_CURSOR_TAB_CLASS", r"(?i)tab|sidebar-cell|composer-bar|agent-sidebar|chat-item|conversation")
 
@@ -681,6 +691,7 @@ class CursorAX(object):
         return ws[0]                       # main / focused window first
 
     def inputs(self, win):
+        AXNode.truncated = False
         out = []
         for n in win.walk():
             if n.role not in ("AXTextArea", "AXTextField"):
@@ -689,6 +700,24 @@ class CursorAX(object):
                     re.search(self.INPUT_HINT, n.placeholder or n.desc or ""):
                 out.append(n)
         return out
+
+    def window_with_chat(self):
+        """Prefer a window that currently exposes a chat Prompt input."""
+        AXNode.truncated = False
+        wins = self.windows()
+        if not wins:
+            raise SendAbort("no_accessibility", "no Cursor windows visible to Accessibility")
+        if self.window_hint:
+            return self.window()
+        scored = []
+        for w in wins:
+            AXNode.truncated = False
+            n = len(self.inputs(w))
+            scored.append((n, w))
+        scored.sort(key=lambda p: -p[0])
+        if scored[0][0] > 0:
+            return scored[0][1]
+        return wins[0]
 
     def is_focused(self, node):
         return self.be.same(self.be.focused(self.app), node.ref)
@@ -706,8 +735,88 @@ class CursorAX(object):
                 return n
         if len(ins) == 1:
             return ins[0]
+        # Multi-pane: pick the Prompt whose x-range overlaps a selected chat tab.
+        picked = self.input_for_selected_tab(win, ins)
+        if picked is not None:
+            return picked
         raise SendAbort("input", "%d chat inputs visible and none focused; use --to <tab> or close extra "
                         "panes" % len(ins))
+
+    def input_for_selected_tab(self, win, ins=None):
+        """Choose the Prompt that overlaps a selected Chat Editors tab (multi-pane)."""
+        ins = list(ins if ins is not None else self.inputs(win))
+        tabs = [t for t in self.tabs(win) if t.selected and t.role in ("AXRadioButton", "AXTab")
+                and "Chat Editors" in (t.desc or t.text or "")]
+        if not tabs or not ins:
+            return None
+
+        def overlap_x(a, b):
+            if not a or not b:
+                return -1.0
+            ax1, _, aw, _ = a
+            bx1, _, bw, _ = b
+            return max(0.0, min(ax1 + aw, bx1 + bw) - max(ax1, bx1))
+
+        best, best_score = None, 0.0
+        for inp in ins:
+            ib = self.be.bounds(inp.ref) if hasattr(self.be, "bounds") else None
+            score = max(overlap_x(ib, self.be.bounds(t.ref) if hasattr(self.be, "bounds") else None)
+                        for t in tabs)
+            if score > best_score:
+                best, best_score = inp, score
+        return best if best_score > 20 else None
+
+    def chat_id_nodes(self, win, chat_id):
+        """AX nodes whose DOM id/classes reference this composer id (bubbles etc.)."""
+        prefix = (chat_id or "").strip().lower()
+        if len(prefix) < 8:
+            return []
+        prefix = prefix[:8]
+        needle = "bubble-" + prefix
+        out = []
+        for n in win.walk():
+            blob = ((n.dom_id or "") + " " + (n.identifier or "") + " " + (n.classes or "")).lower()
+            if needle in blob or (("bubble-" in blob or "composer" in blob) and prefix in blob):
+                out.append(n)
+        return out
+
+    def chat_id_visible(self, win, chat_id):
+        """True if this window's AX tree shows bubbles/DOM ids for chat_id."""
+        return bool(self.chat_id_nodes(win, chat_id))
+
+    def tab_for_chat_id(self, win, chat_id):
+        """Selected Chat Editors tab whose pane shows chat_id bubbles (multi-group safe)."""
+        nodes = self.chat_id_nodes(win, chat_id)
+        if not nodes:
+            return None
+        sels = [t for t in self.tabs(win) if t.selected and t.role in ("AXRadioButton", "AXTab")
+                and "Chat Editors" in (t.desc or t.text or "")]
+        if not sels:
+            return None
+        if len(sels) == 1:
+            return sels[0]
+
+        def overlap_x(a, b):
+            if not a or not b:
+                return -1.0
+            ax1, _, aw, _ = a
+            bx1, _, bw, _ = b
+            return max(0.0, min(ax1 + aw, bx1 + bw) - max(ax1, bx1))
+
+        bounds_fn = getattr(self.be, "bounds", None)
+        bubble_bounds = []
+        if bounds_fn:
+            for n in nodes:
+                b = bounds_fn(n.ref)
+                if b:
+                    bubble_bounds.append(b)
+        best, best_score = None, -1.0
+        for t in sels:
+            tb = bounds_fn(t.ref) if bounds_fn else None
+            score = max((overlap_x(tb, bb) for bb in bubble_bounds), default=-1.0)
+            if score > best_score:
+                best, best_score = t, score
+        return best if best_score > 0 else None
 
     def tabs(self, win):
         """Elements that look like chat tabs / sidebar entries, with selection state."""
@@ -761,10 +870,138 @@ class CursorAX(object):
                 return True
         return False
 
-    def find_tab(self, win, title):
+    def find_tab(self, win, title, chat_id=None):
         hits = [t for t in self.tabs(win) if self.title_match(self.tab_label(t), title)]
         strong = [t for t in hits if t.role in ("AXRadioButton", "AXTab")]
-        return strong or hits
+        found = strong or hits
+        if found:
+            return found
+        if not chat_id:
+            return []
+        # Title may lag a DB rename; locate via on-screen bubbles + pane overlap.
+        tab = self.tab_for_chat_id(win, chat_id)
+        return [tab] if tab is not None else []
+
+    def button_label(self, node):
+        for cand in (node.title, node.desc, node.text, node.value):
+            s = norm(cand)
+            if s:
+                return s
+        return ""
+
+    def buttons(self, win, labels=None):
+        """AXButtons whose label is set. Optional `labels` is an exact-match allow-list."""
+        want = {norm(x) for x in (labels or []) if norm(x)}
+        out = []
+        for n in win.walk():
+            if n.role != "AXButton":
+                continue
+            lab = self.button_label(n)
+            if not lab:
+                continue
+            if want and lab not in want:
+                continue
+            out.append((lab, n))
+        return out
+
+    def click_labels(self, win, labels, refuse_always=True):
+        """Click exactly one button whose label is in `labels`. Never clicks Always*."""
+        hits = []
+        for lab, n in self.buttons(win):
+            if refuse_always and re.match(r"(?i)^always\b", lab):
+                continue
+            if lab in labels:
+                hits.append((lab, n))
+        if len(hits) != 1:
+            raise SendAbort("card", "AX found %d buttons matching %s; need exactly one" % (
+                len(hits), list(labels)))
+        lab, n = hits[0]
+        if refuse_always:
+            _refuse_always(lab)
+        if not n.press():
+            raise SendAbort("card", "AXPress failed on %r" % lab)
+        return lab
+
+    def nearby_command(self, btn):
+        """Best-effort shell/command text near an approval button (StaticText / code)."""
+        roots = [btn] + list(btn.ancestors())[:8]
+        best = ""
+        for root in roots:
+            for n in root.walk(limit=80):
+                if n.role not in ("AXStaticText", "AXGroup", "AXTextArea"):
+                    continue
+                text = norm(n.text or n.value or n.title or "")
+                if len(text) < 2 or len(text) > 500:
+                    continue
+                if re.match(r"(?i)^(run|skip|accept|allow|always|continue|build|reject)$", text):
+                    continue
+                if " " in text or "/" in text or text.startswith(("echo", "npm", "git", "cd", "ls", "python", "curl")):
+                    if len(text) > len(best):
+                        best = text
+            if best:
+                break
+        return best
+
+    def ax_run_cards(self, win):
+        """Synthetic run-card dicts from AX buttons (CDP-shaped enough for approve/pending)."""
+        groups = {}
+        for lab, btn in self.buttons(win):
+            if re.match(r"(?i)^always\b", lab):
+                continue
+            if lab not in ACTIONABLE:
+                continue
+            parent = btn.parent or btn
+            key = id(parent.ref)
+            card = groups.setdefault(key, {"kind": "run", "buttons": [], "options": [],
+                                           "command": "", "note": "ax", "_btns": []})
+            if lab not in card["buttons"]:
+                card["buttons"].append(lab)
+            card["_btns"].append((lab, btn))
+            if not card["command"]:
+                card["command"] = self.nearby_command(btn)
+        out = []
+        for card in groups.values():
+            card.pop("_btns", None)
+            cmd = card.get("command") or ""
+            card["card_id"] = hashlib.sha256(("ax:" + cmd + "|" + ",".join(card["buttons"])).encode()).hexdigest()[:16]
+            out.append(card)
+        return out
+
+    def ax_kind_cards(self, win, kind):
+        """Question/plan-ish cards from AX. Question: option buttons + Continue. Plan: Build/Reject."""
+        if kind == "question":
+            continues = [n for lab, n in self.buttons(win, ["Continue"])]
+            if not continues:
+                return []
+            # Only count short option chips near a Continue control — never the whole IDE chrome.
+            options = []
+            for cont in continues:
+                for lab, n in self.buttons(win):
+                    if re.match(r"(?i)^(continue|run|skip|accept|allow|always|build|reject|cancel)$", lab):
+                        continue
+                    if re.match(r"(?i)^always\b", lab):
+                        continue
+                    if not (1 <= len(lab) <= 60):
+                        continue
+                    cb = self.be.bounds(cont.ref) if hasattr(self.be, "bounds") else None
+                    nb = self.be.bounds(n.ref) if hasattr(self.be, "bounds") else None
+                    if cb and nb:
+                        # same horizontal band, within ~400px vertically
+                        if abs((nb[1] + nb[3] / 2) - (cb[1] + cb[3] / 2)) > 400:
+                            continue
+                    if lab not in options:
+                        options.append(lab)
+            ready = {"Continue": True}
+            return [{"kind": "question", "buttons": ["Continue"],
+                     "options": options, "command": "", "card_id": "ax-question",
+                     "ready": ready, "note": "ax"}]
+        if kind == "plan":
+            labs = [lab for lab, _ in self.buttons(win) if lab in ("Build", "Reject", "View Plan")]
+            if not labs:
+                return []
+            return [{"kind": "plan", "buttons": labs, "options": [], "command": "",
+                     "card_id": "ax-plan", "note": "ax"}]
+        return []
 
 
 # ------------------------------------------------------------------ Cursor state DB (targets)
@@ -1812,24 +2049,43 @@ class Sender(object):
                             "Settings > Privacy & Security > Accessibility. `grok-cursor doctor --send` shows the "
                             "process chain.")
         cur = CursorAX(be, pid, self.a.repo)
-        win = cur.window()
+        win = cur.window_with_chat()
+        try:
+            be.ax.AXUIElementPerformAction(win.ref, be.s("AXRaise"))
+        except Exception:
+            pass
         self.step("window: %r%s" % (win.title, "" if cur.manual else " (AXManualAccessibility not acknowledged)"))
 
         if title:
             self.switch_tab(cur, title)
-            win = cur.window()
+            win = cur.window_with_chat()
+            try:
+                be.ax.AXUIElementPerformAction(win.ref, be.s("AXRaise"))
+            except Exception:
+                pass
 
-        inp = cur.chat_input(win)
         if self.a.new:
+            # Multi-pane: several Prompt boxes can be visible. Pick an empty one to host Cmd+N.
+            empties = [n for n in cur.inputs(win) if not norm(n.value)]
+            if not empties:
+                raise SendAbort("input", "no empty chat input to open a new chat from")
+            inp = next((n for n in empties if cur.is_focused(n)), empties[0])
             if self.dry:
                 self.step("would focus the chat input and press %s for a new chat" % self.new_keys())
             else:
                 self.focus_input(cur, inp)
                 keys(self.new_keys())
                 time.sleep(delay(0.8))
-                win = cur.window()
-                inp = cur.chat_input(win)
+                win = cur.window_with_chat()
+                empties = [n for n in cur.inputs(win) if not norm(n.value)]
+                focused = [n for n in empties if cur.is_focused(n)]
+                inp = focused[0] if len(focused) == 1 else (empties[0] if len(empties) == 1 else None)
+                if inp is None:
+                    raise SendAbort("input", "%d empty chat inputs after new-chat; none focused; refusing to guess"
+                                    % len(empties))
                 self.step("new chat (%s): ok" % self.new_keys())
+        else:
+            inp = cur.chat_input(win)
 
         if norm(inp.value):
             raise SendAbort("input", "chat input already has %d chars of text (a draft?); refusing to touch it"
@@ -1845,7 +2101,10 @@ class Sender(object):
         else:
             self.deeplink()
         time.sleep(delay(0.6))
-        win = cur.window()
+        win = cur.window_with_chat()
+        if method == "paste":
+            self.paste_fallback_if_needed(cur, win)
+            win = cur.window_with_chat()
         holder = [n for n in cur.inputs(win) if text_matches(n.value, self.prompt)]
         if len(holder) != 1:
             self.restore_clipboard()
@@ -1870,17 +2129,40 @@ class Sender(object):
     def focus_input(self, cur, inp):
         if cur.is_focused(inp):
             return
+        # TipTap / aislash often ignore AXFocused; click the field's center first.
+        bounds = cur.be.bounds(inp.ref) if hasattr(cur.be, "bounds") else None
+        if bounds and not self.dry:
+            cx = bounds[0] + bounds[2] / 2.0
+            cy = bounds[1] + bounds[3] / 2.0
+            if click_at(cx, cy):
+                time.sleep(delay(0.25))
+                self.step("clicked chat input at (%.0f, %.0f)" % (cx, cy))
         inp.focus()
         time.sleep(delay(0.3))
-        if not cur.is_focused(inp):
-            raise SendAbort("input", "could not focus the chat input (AXFocused not honored)")
-        self.step("chat input focused")
+        if cur.is_focused(inp):
+            self.step("chat input focused")
+            return
+        # Click path is enough for paste even when AXFocused stays false.
+        if bounds:
+            self.step("chat input click ok (AXFocused not reported)")
+            return
+        raise SendAbort("input", "could not focus the chat input (AXFocused not honored)")
 
     def switch_tab(self, cur, title):
-        hits = cur.find_tab(cur.window(), title)
+        chat_id = (self.target or {}).get("id") if getattr(self, "target", None) else None
+        win = cur.window_with_chat()
+        hits = cur.find_tab(win, title, chat_id=chat_id)
+        if not hits and chat_id:
+            tab = cur.tab_for_chat_id(win, chat_id)
+            if tab is not None:
+                hits = [tab]
         if not hits:
             raise SendAbort("target", "no tab/sidebar entry titled %r is visible. Is it open? "
                             "(`grok-cursor targets --ax` lists what's on screen)" % title)
+        if len(hits) > 1:
+            # Prefer Chat Editors radios when several roles match the same title.
+            strong = [t for t in hits if t.role in ("AXRadioButton", "AXTab") and "Chat Editors" in (t.desc or "")]
+            hits = strong or hits
         if len(hits) > 1:
             raise SendAbort("target", "%d on-screen elements match %r; refusing to guess" % (len(hits), title))
         tab = hits[0]
@@ -1894,9 +2176,12 @@ class Sender(object):
         pressed = any(el.press() for el in [tab] + list(tab.ancestors())[:2])
         if pressed:
             time.sleep(delay(0.8))
-            hits = cur.find_tab(cur.window(), title)
+            hits = cur.find_tab(cur.window_with_chat(), title, chat_id=chat_id)
             if len(hits) == 1 and hits[0].selected:
                 self.step("switched to tab %r: verified" % cur.tab_label(hits[0]))
+                return
+            if chat_id and cur.chat_id_visible(cur.window_with_chat(), chat_id):
+                self.step("switched to chat %s via AX (title on tab may lag)" % chat_id[:8])
                 return
         self.step("tab click %s; falling back to stepping with %s"
                   % ("had no visible effect" if pressed else "failed", self.step_keys()))
@@ -1935,10 +2220,15 @@ class Sender(object):
     def verify_selected(self, cur, title, final=False):
         if self.dry:
             return
-        hits = cur.find_tab(cur.window(), title)
-        if len(hits) != 1 or not hits[0].selected:
-            raise SendAbort("switch_unverified", "%s the target tab %r is not reported as selected; refusing "
-                            "to type" % ("before Return," if final else "after clicking,", title))
+        chat_id = (self.target or {}).get("id") if getattr(self, "target", None) else None
+        win = cur.window_with_chat()
+        hits = cur.find_tab(win, title, chat_id=chat_id)
+        if len(hits) == 1 and hits[0].selected:
+            return
+        if chat_id and cur.chat_id_visible(win, chat_id):
+            return
+        raise SendAbort("switch_unverified", "%s the target tab %r is not reported as selected; refusing "
+                        "to type" % ("before Return," if final else "after clicking,", title))
 
     def pick_method(self):
         m = self.a.method
@@ -1962,8 +2252,37 @@ class Sender(object):
             self.saved_clip = clipboard_get()
         if not clipboard_set(self.prompt):
             raise SendAbort("clipboard", "pbcopy failed")
-        keys(os.environ.get("GROK_CURSOR_PASTE_KEYS", "cmd+shift+v"))
-        self.step("pasted prompt (%s)" % os.environ.get("GROK_CURSOR_PASTE_KEYS", "cmd+shift+v"))
+        # Select-all so a partial draft cannot block paste matching.
+        try:
+            keys("cmd+a")
+        except SendAbort:
+            pass
+        primary = os.environ.get("GROK_CURSOR_PASTE_KEYS", "cmd+shift+v")
+        keys(primary)
+        self.step("pasted prompt (%s)" % primary)
+        # Agents Window / some TipTap surfaces ignore cmd+shift+v; cmd+v still works.
+        fallback = os.environ.get("GROK_CURSOR_PASTE_KEYS_FALLBACK", "cmd+v")
+        if fallback and fallback != primary:
+            self._paste_fallback = fallback
+        else:
+            self._paste_fallback = None
+
+    def paste_fallback_if_needed(self, cur, win):
+        """If primary paste left the prompt missing, retry with cmd+v."""
+        if any(text_matches(n.value, self.prompt) for n in cur.inputs(win)):
+            return
+        fb = getattr(self, "_paste_fallback", None)
+        if not fb:
+            return
+        if not clipboard_set(self.prompt):
+            return
+        try:
+            keys("cmd+a")
+        except SendAbort:
+            pass
+        keys(fb)
+        self.step("paste fallback (%s)" % fb)
+        time.sleep(delay(0.4))
 
     def restore_clipboard(self):
         if self.saved_clip is not None:
@@ -2277,16 +2596,19 @@ def run_card_id(chat_id, command):
     """Shell card id. sha256(chat_id + command)[:16]. The DOM tool id is a different value."""
     return hashlib.sha256(((chat_id or "") + (command or "")).encode("utf-8")).hexdigest()[:16]
 
+def _resolve_chat(args):
+    chat, err = resolve_target(args.to, list_targets())
+    if err or not chat:
+        raise SendAbort("target", err or "no chat matches %r" % args.to)
+    return chat
+
 def _open_chat(args):
     """(target, page, ws, tab) for --to over CDP. Caller closes ws."""
     port = args.cdp or auto_cdp_port()
     if not port:
-        raise SendAbort("cdp", "approval cards need Cursor's DevTools port (start Cursor with "
-                        "--remote-debugging-port=9222)")
+        raise SendAbort("cdp", "no CDP on 127.0.0.1:9222; AX backend will be used")
     args.cdp = port
-    chat, err = resolve_target(args.to, list_targets())
-    if err or not chat:
-        raise SendAbort("target", err or "no chat matches %r" % args.to)
+    chat = _resolve_chat(args)
     page = cdp_page(port, None, chat.get("workspace_name"))
     ws = WS(page.get("webSocketDebuggerUrl"))
     hits = cdp_tab_hits(cdp_eval(ws, "tabs"), chat["title"], chat["id"])
@@ -2295,6 +2617,48 @@ def _open_chat(args):
         raise SendAbort("target", "chat %s %r is not an open tab in %r" % (
             chat["id"][:8], chat["title"], page.get("title")))
     return chat, page, ws, hits[0]
+
+def _ax_focus_chat(args):
+    """Bring Cursor front, switch to --to via AX. Returns (chat, CursorAX, window)."""
+    if sys.platform != "darwin":
+        raise SendAbort("not_macos", "AX card actions need macOS")
+    chat = _resolve_chat(args)
+    pid = cursor_pid()
+    if not pid:
+        raise SendAbort("not_running", "Cursor is not running")
+    be = ax_backend()
+    if be is None:
+        raise SendAbort("no_accessibility", "Accessibility API unavailable")
+    if not be.trusted():
+        raise SendAbort("no_accessibility",
+                        "this process is not trusted for Accessibility. Enable it for Cursor "
+                        "(and the app that runs grok-cursor) in System Settings > Privacy & "
+                        "Security > Accessibility.")
+    osa("tell application %s to activate" % applescript_str(app_name()))
+    time.sleep(delay(0.4))
+    cur = CursorAX(be, pid, getattr(args, "repo", None))
+    # Reuse Sender.switch_tab without constructing a full Sender
+    class _TabSwitch(object):
+        def __init__(self):
+            self.dry = bool(getattr(args, "dry_run", False))
+            self.steps = []
+            self.a = args
+        def step(self, msg):
+            self.steps.append(msg)
+        def focus_input(self, cur, inp):
+            if cur.is_focused(inp):
+                return
+            inp.focus()
+            time.sleep(delay(0.3))
+        def step_keys(self):
+            return os.environ.get("GROK_CURSOR_NEXT_CHAT_KEYS", "cmd+]")
+        def step_to_tab(self, cur, title):
+            Sender.step_to_tab(self, cur, title)
+    helper = _TabSwitch()
+    helper.target = chat
+    Sender.switch_tab(helper, cur, chat["title"])
+    win = cur.window_with_chat()
+    return chat, cur, win, helper.steps
 
 def _read_cards(ws, chat_id, wait):
     """Cards in a chat. After a tab switch the transcript renders late, so poll up to `wait` s."""
@@ -2358,8 +2722,31 @@ def _card_line(chat, card):
         out.append("review note: %s" % card["note"])
     return out
 
+def cmd_pending_ax(args, ctx):
+    """AX fallback when CDP is down: switch to --to and list actionable buttons."""
+    try:
+        chat, cur, win, steps = _ax_focus_chat(args)
+        cards = cur.ax_run_cards(win) + cur.ax_kind_cards(win, "question") + cur.ax_kind_cards(win, "plan")
+    except SendAbort as exc:
+        sys.stderr.write("grok-cursor pending: ABORT [%s, exit %d]: %s\n" % (exc.key, exc.code, exc.msg))
+        return exc.code
+    if args.json:
+        print(json.dumps({"chat_id": chat["id"], "title": chat["title"], "window": win.title,
+                          "backend": "ax", "cards": cards, "steps": steps}, ensure_ascii=False, indent=2))
+        return 0
+    if not cards:
+        print("no approval card in %s %r (ax)" % (chat["id"][:8], safe_title(chat["title"])))
+        return 0
+    for i, card in enumerate(cards):
+        if i:
+            print()
+        print("\n".join(_card_line(chat, card)))
+    return 0
+
 def cmd_pending(args, ctx):
     """Read-only, except that a background tab is brought forward to read its card, then put back."""
+    if not (args.cdp or auto_cdp_port()):
+        return cmd_pending_ax(args, ctx)
     try:
         chat, page, ws, tab = _open_chat(args)
         try:
@@ -2423,6 +2810,70 @@ def _decision_for_match(home, req_id):
         raise SendAbort("card", "decision %s is %.0fs old; window is %.0fs" % (req_id, age, window))
     return obj
 
+def cmd_approve_ax(args, ctx, labels, decision, match_id, entry):
+    """AX fallback for approve when CDP is down."""
+    steps, code, result = [], 0, "approved"
+    try:
+        chat, cur, win, steps = _ax_focus_chat(args)
+        entry["to"] = chat["id"]
+        steps.append("backend: ax")
+        cards = actionable(cur.ax_run_cards(win))
+        if decision is not None and len(cards) != 1:
+            raise SendAbort("card", "%d cards in this chat; need exactly one" % len(cards))
+        if not cards:
+            raise SendAbort("no_card", "no approval card in this chat (ax)")
+        if len(cards) > 1:
+            raise SendAbort("card", "%d approval cards in this chat; refusing to guess" % len(cards))
+        card = cards[0]
+        steps.extend(_card_line(chat, card))
+        if decision is not None:
+            if (decision.get("conversation_id") or "") != chat["id"]:
+                raise SendAbort("card", "decision %s is for a different chat" % match_id)
+            want, have = norm(decision.get("cmd")), norm(card.get("command"))
+            if want and have and want != have:
+                raise SendAbort("card", "card command does not match decision %s" % match_id)
+            if want and not have:
+                steps.append("ax: command text unavailable; matching chat id only")
+        if args.expect and norm(args.expect).lower() not in norm(card.get("command")).lower():
+            if card.get("command"):
+                raise SendAbort("card", "the card's action does not contain %r; refusing" % args.expect)
+        want = [b for b in card.get("buttons") or [] if b in labels]
+        if len(want) != 1:
+            raise SendAbort("card", "card buttons are %s; need exactly one of %s" % (
+                card.get("buttons"), labels))
+        _refuse_always(want[0])
+        if args.dry_run:
+            steps.append("would click %r (ax)" % want[0])
+            result = "dry-run"
+        else:
+            clicked = cur.click_labels(win, labels)
+            steps.append("clicked %r (ax)" % clicked)
+            entry["clicked"] = clicked
+            deadline = time.time() + max(getattr(args, "verify", 5), 1)
+            while time.time() < deadline:
+                left = actionable(cur.ax_run_cards(cur.window()))
+                if not left:
+                    steps.append("card gone (ax)")
+                    break
+                time.sleep(0.25)
+            else:
+                raise SendAbort("unverified", "clicked %r but the card is still there after %ds"
+                                % (clicked, args.verify))
+    except SendAbort as exc:
+        code, result = exc.code, "abort"
+        entry["reason"] = exc.key
+        for st in steps:
+            sys.stderr.write("  " + st + "\n")
+        sys.stderr.write("grok-cursor approve: ABORT [%s, exit %d]: %s\n" % (exc.key, exc.code, exc.msg))
+    entry.update(result=result, code=code, steps=steps)
+    send_log(ctx["data_home"](), entry)
+    if code:
+        return code
+    for st in steps:
+        print("  " + st)
+    print("DRY RUN OK: nothing was clicked" if args.dry_run else "approved: %s" % entry.get("clicked"))
+    return 0
+
 def cmd_approve(args, ctx):
     """Click exactly one button (run, skip or accept) on the target chat's only approval card.
     --match REQ_ID clicks Run only when that allow decision is fresh and the single run card's
@@ -2449,6 +2900,8 @@ def cmd_approve(args, ctx):
                 args.to = decision.get("conversation_id") or ""
             if not args.to:
                 raise SendAbort("card", "decision %s has no chat" % match_id)
+        if not (args.cdp or auto_cdp_port()):
+            return cmd_approve_ax(args, ctx, labels, decision, match_id, entry)
         chat, page, ws, tab = _open_chat(args)
         entry["to"] = chat["id"]
         steps.append("chat: %s %r in %r" % (chat["id"][:8], safe_title(chat["title"]), page.get("title")))
@@ -2543,8 +2996,42 @@ def _refuse_always(label):
     if re.match(r"(?i)^always", label or ""):
         raise SendAbort("card", "refusing a label that starts with Always")
 
-def _run_cdp_action(args, ctx, mode, act):
-    """Open --to, run act(chat, ws, steps), verify inside act, log, restore the tab."""
+def _run_ax_action(args, ctx, mode, act_ax):
+    """AX variant of _run_cdp_action: act_ax(chat, cur, win, steps, entry)."""
+    entry = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(), "mode": mode,
+             "to": getattr(args, "to", None), "dry_run": bool(getattr(args, "dry_run", False)),
+             "backend": "ax"}
+    steps, code, result = [], 0, mode
+    try:
+        if not getattr(args, "to", None):
+            raise SendAbort("target", "%s needs --to" % mode)
+        chat, cur, win, steps = _ax_focus_chat(args)
+        entry["to"] = chat["id"]
+        steps.append("chat: %s %r via ax" % (chat["id"][:8], safe_title(chat["title"])))
+        act_ax(chat, cur, win, steps, entry)
+    except SendAbort as exc:
+        code, result = exc.code, "abort"
+        entry["reason"] = exc.key
+        for st in steps:
+            sys.stderr.write("  " + st + "\n")
+        sys.stderr.write("grok-cursor %s: ABORT [%s, exit %d]: %s\n" % (mode, exc.key, exc.code, exc.msg))
+    entry.update(result=result, code=code, steps=steps)
+    send_log(ctx["data_home"](), entry)
+    if code:
+        return code
+    for st in steps:
+        print("  " + st)
+    if getattr(args, "dry_run", False):
+        print("DRY RUN OK: nothing was clicked")
+    else:
+        print("%s: %s" % (mode, ", ".join(entry.get("clicked") or [])))
+    return 0
+
+def _run_cdp_action(args, ctx, mode, act, act_ax=None):
+    """Open --to, run act(chat, ws, steps), verify inside act, log, restore the tab.
+    When CDP is down and act_ax is provided, uses the AX backend instead."""
+    if act_ax is not None and not (getattr(args, "cdp", None) or auto_cdp_port()):
+        return _run_ax_action(args, ctx, mode, act_ax)
     entry = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(), "mode": mode,
              "to": getattr(args, "to", None), "dry_run": bool(getattr(args, "dry_run", False))}
     steps, code, result = [], 0, mode
@@ -2638,7 +3125,29 @@ def cmd_answer(args, ctx):
                     "clicked Continue but the question is still there")
         steps.append("clicked %r then 'Continue'; question gone" % exact)
 
-    return _run_cdp_action(args, ctx, "answer", act)
+    def act_ax(chat, cur, win, steps, entry):
+        _refuse_always(label)
+        cards = cur.ax_kind_cards(win, "question")
+        if len(cards) != 1:
+            raise SendAbort("card", "%d question cards; need exactly one" % len(cards))
+        exact = _exact(cards[0].get("options"), label)
+        if not exact:
+            # Fall back: click a button whose label exactly matches, even if options heuristic missed it
+            exact = label if any(lab == label for lab, _ in cur.buttons(win)) else None
+        if not exact:
+            raise SendAbort("card", "option %r is not on the question card" % label)
+        steps.extend(_card_line(chat, cards[0]))
+        if getattr(args, "dry_run", False):
+            steps.append("would click %r then 'Continue' (ax)" % exact)
+            return
+        clicked = [cur.click_labels(win, [exact])]
+        time.sleep(delay(0.4))
+        cont = cur.click_labels(win, ["Continue"])
+        clicked.append(cont)
+        entry["clicked"] = clicked
+        steps.append("clicked %r then 'Continue' (ax)" % exact)
+
+    return _run_cdp_action(args, ctx, "answer", act, act_ax=act_ax)
 
 def cmd_plan(args, ctx):
     """accept clicks Build. reject clicks an exact Reject label, or clicks nothing if it is absent."""
@@ -2680,7 +3189,25 @@ def cmd_plan(args, ctx):
         _wait_cards(ws, chat["id"], verify, changed, "clicked %r but the plan did not change" % exact)
         steps.append("clicked %r; plan changed" % exact)
 
-    return _run_cdp_action(args, ctx, "plan", act)
+    def act_ax(chat, cur, win, steps, entry):
+        _refuse_always(label)
+        cards = cur.ax_kind_cards(win, "plan")
+        if len(cards) != 1:
+            raise SendAbort("card", "%d plan cards; need exactly one" % len(cards))
+        card = cards[0]
+        steps.extend(_card_line(chat, card))
+        exact = _exact(card.get("buttons"), label)
+        if not exact:
+            raise SendAbort("card", "plan buttons are %s; %s needs the exact label %r" % (
+                card.get("buttons"), action, label))
+        if getattr(args, "dry_run", False):
+            steps.append("would click %r (ax)" % exact)
+            return
+        clicked = cur.click_labels(win, [exact])
+        entry["clicked"] = [clicked]
+        steps.append("clicked %r (ax)" % clicked)
+
+    return _run_cdp_action(args, ctx, "plan", act, act_ax=act_ax)
 
 # ------------------------------------------------------------------ targets / ax-dump / doctor --send
 

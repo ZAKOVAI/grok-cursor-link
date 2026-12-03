@@ -427,16 +427,17 @@ class Watcher(object):
             self.emit(payload)
         for cid, info in found.items():
             cmd = gc_card_events.tracked_command(info["cards"])
-            if cmd is None:                       # edit rows only: remember the chat, do not ping
-                if cid not in self.cards:
-                    self.cards[cid] = ""
+            if cmd is None:                       # resolved/empty cards: remember the chat, do not ping
+                if self.cards.get(cid) != "":
+                    self.cards[cid] = ""              # Pat 2026-11-02: reset so the next card/badge pings
                     self.dirty = True
                 continue
             prev = self.cards.get(cid)
-            if prev is None or (cmd and prev and cmd != prev):
+            # Pat 2026-11-02: a background-tab badge (cmd == "") used to never ping once prev was "".
+            key = cmd or "__badge__"
+            if prev is None or key != prev:
                 self.approval(cid, info, cmd)
-            if prev != (cmd or prev or ""):
-                self.cards[cid] = cmd or prev or ""
+                self.cards[cid] = key
                 self.dirty = True
         if complete:
             for cid in [c for c in self.cards if c not in found]:
@@ -467,7 +468,29 @@ class Watcher(object):
             self.emit(gc_card_events.stall_payload(cid, info, name, workspace, now_iso()))
 
     # -- output
+    def _filtered(self, payload):
+        """Pat Nov 19 2026: optional watch-filter.json drops low-value pings (never decision_requested)."""
+        try:
+            with open(os.path.join(self.home, "watch-filter.json")) as fh:
+                f = json.load(fh)
+        except Exception:
+            return False
+        ev = payload.get("event")
+        if ev == "decision_requested":
+            return False
+        if ev in (f.get("drop_events") or []):
+            return True
+        if ev == "finished" and payload.get("minor") and f.get("drop_minor_finished"):
+            return True
+        only = f.get("only_chats") or []
+        if only and not any(str(payload.get("chat_id", "")).startswith(c) for c in only):
+            return True
+        return False
+
     def send(self, payload):
+        if self._filtered(payload):
+            log("filtered %s %s %r" % (payload.get("event"), str(payload.get("chat_id", ""))[:8], payload.get("chat_name")))
+            return
         line = "%s %s %s %r%s" % (payload["event"], payload["chat_id"][:8], payload["workspace"],
                                   payload["chat_name"], " (minor)" if payload["minor"] else "")
         if self.a.dry_run:
@@ -541,9 +564,23 @@ class Watcher(object):
             self.emit(payload)
             self.posted.add(key)
             self.dirty = True
-            if not gc_resilience.safe_on(self.home):      # stale selectors until `selftest` says otherwise
+            # Cursor update: try AX selector health. CDP is gone on 3.32+; if AX
+            # still sees a chat input, clear safe mode so card alerts stay on.
+            ax_ok = False
+            try:
+                import gc_send
+                be, pid = gc_send.ax_backend(), gc_send.cursor_pid()
+                if be and pid and be.trusted():
+                    cur = gc_send.CursorAX(be, pid)
+                    ax_ok = bool(cur.inputs(cur.window()))
+            except Exception as exc:
+                log("cursor updated: AX check failed: %s" % exc)
+            if ax_ok:
+                gc_resilience.set_safe(self.home, False)
+                log("cursor updated (%s): AX ok; safe mode cleared" % payload.get("snippet", ""))
+            elif not gc_resilience.safe_on(self.home):
                 gc_resilience.set_safe(self.home, True)
-                log("cursor updated (%s): safe mode on until selftest passes" % payload.get("snippet", ""))
+                log("cursor updated (%s): safe mode on until doctor --fix / selftest" % payload.get("snippet", ""))
 
     def request_status(self, req_id):
         """'open' while the gate still waits on req_id, else why it is closed."""

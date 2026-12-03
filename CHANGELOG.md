@@ -1,7 +1,11 @@
 # Changelog
 
 ## Unreleased
+- AX backend for send/approve/pending when CDP port is dead (Cursor 3.32+).
 
+- Watch pings live edit/Accept-Reject rows as `edit_needed` (Zach Oct 27: alert on any on-screen click card). Resolved edit rows stay quiet. Run/question/plan still preferred when mixed.
+
+- MCP proof of concept: `cursor_peers` lists open Cursor agent chats across windows and workspaces, and `cursor_message` sends an exact human-approved message to one selected peer using the existing verified tab transport.
 - `provider status` reads the OpenAI API-key and base-URL toggles. `provider use NAME` turns both on and types `provider.NAME.base_url` from config.json. `provider cursor` turns both off. The key field is never read. The base URL is logged only as `base_url: [set]`. A mismatch rolls back. Any mid-turn chat refuses the command before a click.
 - Away mode waits 5 minutes for a decision (`config.json` `away_hold`, in seconds). When that wait expires, the agent is told to retry the command once.
 - `approve` treats an Edit/Create card as resolved when its buttons are gone or disabled, or the file change has landed, instead of exiting 23 while the row lingers. Resolved rows are left out of the watcher card count.

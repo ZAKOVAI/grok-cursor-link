@@ -38,6 +38,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 
 def _product_version():
@@ -517,7 +518,62 @@ def cmd_doctor(args):
         bad = _gc_send().doctor_send(_ctx(), w)
         w("\nsend: %s\n" % ("READY" if not bad else "%d blocking problem(s) above" % bad))
         ok = ok and not bad
+    if getattr(args, "fix", False):
+        ok = _doctor_fix(home, w) and ok
     return 0 if ok else 1
+
+
+def _doctor_fix(home, w):
+    """Detect Cursor version drift, AX selector health, clear safe mode. Clicks nothing."""
+    import gc_resilience
+    w("\nself-repair\n")
+    cur_ver = None
+    app = "/Applications/Cursor.app/Contents/Info"
+    try:
+        p = subprocess.run(["defaults", "read", app, "CFBundleShortVersionString"],
+                           capture_output=True, text=True, timeout=5)
+        if p.returncode == 0:
+            cur_ver = (p.stdout or "").strip()
+    except Exception:
+        cur_ver = None
+    old = gc_resilience.read_known(home)
+    changed = bool(cur_ver and old and cur_ver != old)
+    if cur_ver:
+        delta = gc_resilience.note_cursor_version(home, {"cursor_version": cur_ver})
+        if delta:
+            changed = True
+    w("  [%s] Cursor version: %s -> %s%s\n" % (
+        "ok" if cur_ver else "!!", old or "?", cur_ver or "?",
+        " (changed)" if changed else ""))
+    ax_ok = False
+    try:
+        send = _gc_send()
+        be, pid = send.ax_backend(), send.cursor_pid()
+        if be and pid and be.trusted():
+            os.environ.setdefault("GROK_CURSOR_AX_BUDGET", "20")
+            cur = send.CursorAX(be, pid)
+            win = cur.window_with_chat()
+            ins = cur.inputs(win)
+            tabs = cur.tabs(win)
+            ax_ok = bool(ins)
+            w("  [%s] AX inputs=%d tabs=%d window=%r\n" % (
+                "ok" if ax_ok else "!!", len(ins), len(tabs), win.title))
+            cdp = send.cdp_listening(int(os.environ.get("GROK_CURSOR_CDP_PORT", "9222")))
+            w("  [--] CDP 9222: %s (AX is the card backend when closed)\n" % (
+                "open" if cdp else "closed"))
+        else:
+            w("  [!!] AX unavailable (permission or Cursor not running)\n")
+            if be and not be.trusted():
+                w("  enable: System Settings > Privacy & Security > Accessibility → Cursor "
+                  "(and the app that runs grok-cursor)\n")
+    except Exception as exc:
+        w("  [!!] AX check failed: %s\n" % exc)
+    if ax_ok:
+        gc_resilience.set_safe(home, False)
+        w("  [ok] safe mode cleared; card alerts on\n")
+    else:
+        w("  [!!] left safe mode untouched (AX not healthy)\n")
+    return bool(cur_ver) and ax_ok
 
 
 # ------------------------------------------------------------------ send (hands)
@@ -891,6 +947,8 @@ def build_parser():
 
     sp = sub.add_parser("doctor", help="check the install")
     sp.add_argument("--send", action="store_true", help="also check readiness for `send` (permissions, lock, CLI)")
+    sp.add_argument("--fix", action="store_true",
+                    help="self-repair: detect Cursor version change, re-check AX selectors, clear safe mode")
     sp.set_defaults(func=cmd_doctor)
 
     sp = sub.add_parser("send", help="type a prompt into Cursor and press Return (macOS; needs human approval)")
