@@ -8,5 +8,12 @@ watch.env
 .env
 .env.*
 !watch.env.example
+!config.example.json
+config.json
+*.token
+*credentials*
+queue/
+outbox/
+delivery.json
 *.log
 *.xcresult
