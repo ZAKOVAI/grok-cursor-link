@@ -640,14 +640,40 @@ def repo_hook(start=None):
     return None
 
 
+def ax_probe():
+    """When CDP is closed (Cursor 3.32+), score the AX send/approve path. No clicks."""
+    import gc_send
+    if gc_send.os.environ.get("GROK_CURSOR_PLATFORM", gc_send.sys.platform) != "darwin":
+        return False, "not macOS"
+    pid = gc_send.cursor_pid()
+    if not pid:
+        return False, "Cursor not running"
+    be = gc_send.ax_backend()
+    if be is None:
+        return False, "AX unavailable"
+    if not be.trusted():
+        return False, "Accessibility not trusted"
+    try:
+        cur = gc_send.CursorAX(be, pid)
+        win = cur.window_with_chat()
+        n_in = len(cur.inputs(win))
+        n_tabs = len([t for t in cur.tabs(win) if t.role in ("AXRadioButton", "AXTab")])
+    except Exception as exc:
+        return False, "AX error: %s" % exc
+    if n_in < 1:
+        return False, "AX inputs=0"
+    return True, "AX inputs=%d tabs=%d" % (n_in, n_tabs)
+
+
 def collect_probe(port, targets):
-    """CDP checks with no clicks. A closed port is degraded, not a hooks failure."""
+    """CDP checks with no clicks. A closed port uses AX; that is not a hooks failure."""
     import gc_send
     import gc_watch
     if not gc_send.cdp_listening(port):
+        ax_ok, ax_detail = ax_probe()
         return [
-            {"name": "cdp", "ok": False, "fatal": False, "detail": "cdp down"},
-            {"name": "selectors", "ok": False, "fatal": False, "detail": "cdp down"},
+            {"name": "cdp", "ok": True, "fatal": False, "detail": "ax backend (9222 closed)"},
+            {"name": "selectors", "ok": bool(ax_ok), "fatal": False, "detail": ax_detail or ""},
             {"name": "scratch", "ok": True, "fatal": False, "detail": ""},
         ]
     parts = [{"name": "cdp", "ok": True, "fatal": False, "detail": ""}]
