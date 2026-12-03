@@ -47,12 +47,25 @@ class CardPings(unittest.TestCase):
         self.assertEqual(plan["risk"], "medium")
         self.assertFalse(plan["suggest_always"])
 
-    def test_edit_rows_are_not_pinged(self):
+    def test_edit_rows_are_pinged_when_waiting(self):
+        # No live Accept/Reject → resolved → do not ping
         self.assertIsNone(payload([{"kind": "edit", "command": "edit-me.txt", "buttons": []}]))
         self.assertIsNone(gc_card_events.tracked_command(
-            [{"kind": "edit", "command": "edit-me.txt"}]))
+            [{"kind": "edit", "command": "edit-me.txt", "buttons": []}]))
+        # Live Accept/Reject → edit_needed
+        edit = payload([{"kind": "edit", "command": "Create b.py", "buttons": ["Accept", "Reject"],
+                         "card_id": "toolu_edit"}])
+        self.assertEqual(edit["event"], "edit_needed")
+        self.assertEqual(edit["kind"], "edit")
+        self.assertEqual(edit["buttons"], ["Accept", "Reject"])
+        self.assertEqual(edit["expect"], "Create b.py")
+        self.assertFalse(edit["suggest_always"])
+        self.assertEqual(gc_card_events.tracked_command(
+            [{"kind": "edit", "command": "Create b.py", "buttons": ["Accept", "Reject"]}]),
+            "Create b.py")
+        # Blocking question still wins over a waiting edit
         mixed = payload([
-            {"kind": "edit", "command": "edit-me.txt", "buttons": []},
+            {"kind": "edit", "command": "edit-me.txt", "buttons": ["Accept", "Reject"]},
             {"kind": "question", "command": "Which file?", "options": ["a.txt"], "buttons": ["Continue"]},
         ])
         self.assertEqual(mixed["event"], "question_needed")

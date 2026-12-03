@@ -76,7 +76,8 @@ def retryable(status):
 
 def backoff(attempt, rnd=random.random):
     """5, 10, 20 ... capped at 300 s, each with up to 25 % jitter."""
-    base = min(BACKOFF_MAX, BACKOFF_BASE * (2 ** max(0, attempt - 1)))
+    # Cap the exponent: huge attempt counts overflow float on 2**n.
+    base = min(BACKOFF_MAX, BACKOFF_BASE * (2 ** min(16, max(0, int(attempt or 0) - 1))))
     return base * (1 + 0.25 * rnd())
 
 def notify(title, text):

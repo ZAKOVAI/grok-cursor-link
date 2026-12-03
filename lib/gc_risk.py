@@ -40,6 +40,26 @@ LOW = [
 ]
 # options that make an otherwise read-only tool run code or write files
 LOW_BREAKERS = re.compile(r"^--?(?:pre|output|exec|ext-diff)\b")
+
+# Read-only GET of a .../health URL (no body / mutate method). Bare `echo` is a no-op
+# trailer Boss often appends after `| head`; `echo hi` stays medium via args.
+_CURL_MUTATE = re.compile(
+    r"(?i)(?:^|\s)(?:-d|--data(?:-raw|-binary|-urlencode)?|-F|--form(?:-string)?|-T|--upload-file|"
+    r"(?:-X|--request)\s*(?:POST|PUT|PATCH|DELETE))\b")
+_HEALTH_URL = re.compile(r"https?://[^\s'\"\\]+/health(?:\b|[/?#])")
+
+def _readonly_health_curl(words):
+    cmd0 = words[0]
+    if cmd0 not in ("curl", "wget") and not cmd0.endswith(("/curl", "/wget")):
+        return False
+    joined = " ".join(words)
+    if _CURL_MUTATE.search(joined) or not _HEALTH_URL.search(joined):
+        return False
+    for i, w in enumerate(words):
+        if w in ("-o", "--output") and i + 1 < len(words) and words[i + 1] != "/dev/null":
+            return False
+    return True
+
 SEPARATORS = {";", ";;", "&", "&&", "|", "||", "|&", "(", ")"}
 SAFE_REDIRECT_TARGETS = {"/dev/null", "1", "2"}
 TMP_DIRS = ("/tmp/", "/private/tmp/")
@@ -89,12 +109,27 @@ def _segments(cmd):
         segs.append(cur)
     return segs
 
+
+def _skip_fd_redirects(args):
+    """Drop shlex artifacts from `2>/dev/null` → ["2", ">", "/dev/null"]."""
+    out, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a.isdigit() and i + 1 < len(args) and args[i + 1] and set(args[i + 1]) <= set("<>&|") and (">" in args[i + 1] or "<" in args[i + 1]):
+            i += 2
+            if i < len(args) and not args[i].startswith("-") and not re.match(r"^[<>]", args[i]):
+                i += 1
+            continue
+        out.append(a)
+        i += 1
+    return out
+
 def _rm_risk(seg, cwd):
     """'rm -r' / 'rm outside /tmp' if this segment runs rm anywhere (also `xargs rm`, `git rm`)."""
     idx = [i for i, t in enumerate(seg) if t == "rm" or t.endswith("/rm")]
     if not idx:
         return ""
-    args = seg[idx[0] + 1:]
+    args = _skip_fd_redirects(seg[idx[0] + 1:])
     flags = [a for a in args if a.startswith("-")]
     if "--recursive" in flags or any(not f.startswith("--") and re.search("[rR]", f) for f in flags):
         return "rm -r"
@@ -124,6 +159,8 @@ def _not_low(seg):
         i += 1
     if not words:
         return ""
+    if words == ["echo"] or _readonly_health_curl(words):
+        return ""
     for prefix in LOW:
         if tuple(words[:len(prefix)]) == prefix:
             if any(LOW_BREAKERS.match(w) for w in words[len(prefix):]):
@@ -141,7 +178,7 @@ SECRET_PATHS = re.compile(
     r"\.ssh/(?!known_hosts)|id_rsa\b|id_ed25519\b|id_ecdsa\b|id_dsa\b|\.pem\b|\.p12\b|\.pfx\b|\.jks\b|\.keystore\b|\.gpg\b|\.asc\b"
     r"|\.netrc\b|\.npmrc\b|\.pypirc\b|\.aws/|\.gnupg/|\.kube/|\.docker/config|\.config/gh/hosts|\.config/gcloud/"
     r"|\.config/(?:op|hub|openai|anthropic|github-copilot|configstore)/?|\.1password/|\.terraform\.d/|\.grok-cursor/watch\.env"
-    r"|\.(?:claude|codex|vercel|railway|supabase|openai|anthropic)(?:[/.]|\b)|com\.vercel\.cli|\.cursor/mcp\.json"
+    r"|\.(?:claude|codex|vercel|railway|supabase|openai|anthropic)(?:/|(?=[\s\'\";|&)]|$))|com\.vercel\.cli|\.cursor/mcp\.json"
     r"|\w+_history\b|state\.vscdb|Cookies\.binarycookies|Library/Keychains|/etc/(?:shadow|master\.passwd)|/proc/self/environ"
     r"|credentials?\.(?:json|db|tfrc\.json)|service-account|adminsdk|token\.json|access-token|auth\.json|hosts\.yml")
 CATASTROPHIC = [
@@ -263,6 +300,7 @@ def _rm_catastrophic(seg, cwd):
     recursive = "--recursive" in flags or any(not f.startswith("--") and re.search("[rR]", f) for f in flags)
     home = os.path.expanduser("~")
     root = os.path.realpath(cwd) if cwd else ""
+    args = _skip_fd_redirects(args)
     seen_dashdash = False
     for a in args:
         if a == "--":

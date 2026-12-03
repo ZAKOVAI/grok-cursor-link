@@ -191,3 +191,21 @@ class Catastrophic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_railway_vercel_hostnames_are_not_secret_files():
+    """*.railway.app / *.vercel.app must not match SECRET_PATHS; real .railway/ .vercel/ dirs still high."""
+    from gc_risk import tag
+    for cmd in (
+        "curl -sS -m 15 https://sift-backend-production-ca85.up.railway.app/api/v1/health",
+        "curl -sS -m 15 https://sift-backend-production-ca85.up.railway.app/api/v1/health | head -c 300; echo",
+        "curl -sS https://my-app.vercel.app/api/health",
+        "curl -sS -m 15 -o /dev/null -w '%{http_code} %{time_total}s\\n' https://sift-backend-production-ca85.up.railway.app/api/v1/health",
+    ):
+        risk, why = tag(cmd, "")
+        assert why != "secret file", (cmd, risk, why)
+        assert risk == "low", (cmd, risk, why)
+    assert tag("cat ~/.railway/config.json", "")[0] == "high"
+    assert tag("ls .railway/", "")[0] == "high"
+    assert tag("cat .vercel/project.json", "")[0] == "high"
+

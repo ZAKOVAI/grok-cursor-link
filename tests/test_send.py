@@ -1217,11 +1217,13 @@ class Mcp(SendBase):
         self.assertEqual(len(r), 4)
         self.assertEqual(r[0]["result"]["protocolVersion"], "2025-11-25")
         names = {t["name"] for t in r[1]["result"]["tools"]}
-        self.assertEqual(names, {"cursor_latest", "cursor_list", "cursor_show", "cursor_targets", "cursor_send",
-                                 "cursor_pending", "cursor_approve", "cursor_answer", "cursor_decide", "cursor_summary"})
-        send = next(t for t in r[1]["result"]["tools"] if t["name"] == "cursor_send")
-        self.assertIn("explicit yes", send["description"])
-        self.assertTrue(send["annotations"]["destructiveHint"])
+        self.assertEqual(names, {"cursor_latest", "cursor_list", "cursor_show", "cursor_targets", "cursor_peers",
+                                 "cursor_message", "cursor_send", "cursor_pending", "cursor_approve", "cursor_answer",
+                                 "cursor_decide", "cursor_summary"})
+        for name in ("cursor_message", "cursor_send"):
+            send = next(t for t in r[1]["result"]["tools"] if t["name"] == name)
+            self.assertIn("explicit yes", send["description"])
+            self.assertTrue(send["annotations"]["destructiveHint"])
         self.assertEqual(r[2]["error"]["code"], -32601)
         self.assertEqual(r[3]["error"]["code"], -32602)
 
@@ -1248,15 +1250,36 @@ class Mcp(SendBase):
         self.assertFalse(res["isError"], res)
         self.assertNoSubmit()
 
+    def test_peer_message_requires_confirm_and_target(self):
+        for args in ({"to": "Refactor API layer", "message": "hi"},
+                     {"message": "hi", "confirm": True},
+                     {"to": "Refactor API layer", "message": "", "confirm": True}):
+            res = self.call("cursor_message", args)["result"]
+            self.assertTrue(res["isError"])
+        self.assertEqual(self.calls(), [])
+
+    def test_peer_message_confirmed_to_tab(self):
+        res = self.call("cursor_message", {"to": "Refactor API layer", "message": "review the API",
+                                           "confirm": True, "verify_seconds": 3})["result"]
+        self.assertFalse(res["isError"], res)
+        self.assertEqual(self.st()["submitted"][0], {"conv": C2, "text": "review the API"})
+        self.assertEqual(res["structuredContent"]["exit_code"], 0)
+
+    def test_peer_message_dry_run_without_confirm(self):
+        res = self.call("cursor_message", {"to": "Refactor API layer", "message": "hi", "dry_run": True})["result"]
+        self.assertFalse(res["isError"], res)
+        self.assertNoSubmit()
+
     def test_send_abort_is_tool_error_with_code(self):
         res = self.call("cursor_send", {"prompt": "hi", "confirm": True}, env={"SHIM_LOCKED": "1"})["result"]
         self.assertTrue(res["isError"])
         self.assertEqual(res["structuredContent"]["exit_code"], 15)
 
     def test_targets_tool(self):
-        res = self.call("cursor_targets", {})["result"]
-        self.assertFalse(res["isError"], res)
-        self.assertIn("Refactor API layer", res["content"][0]["text"])
+        for name in ("cursor_targets", "cursor_peers"):
+            res = self.call(name, {})["result"]
+            self.assertFalse(res["isError"], res)
+            self.assertIn("Refactor API layer", res["content"][0]["text"])
 
     def test_bad_arguments(self):
         r = self.call("cursor_send", {"prompt": 5, "confirm": True})

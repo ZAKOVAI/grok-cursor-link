@@ -372,13 +372,15 @@ Every attempt is appended to `~/.grok-cursor/sends.log` (JSONL, mode 0600). Entr
 
 ## MCP server
 
-`grok-cursor-mcp` is a stdio MCP server (Python standard library, no SDK needed) with four tools:
+`grok-cursor-mcp` is a stdio MCP server (Python standard library, no SDK needed):
 
-- `cursor_latest`, `cursor_list`, `cursor_show`, `cursor_targets`: read-only
-- `cursor_send`:
-  - Requires `confirm: true`, which tells the server a human approved this exact prompt and target. `dry_run: true` works without confirm.
-  - Takes `to`, `new_chat`, `repo`, `now`, `method`, `cdp_port`, `headless` and `verify_seconds`.
-  - Returns `structuredContent.exit_code`.
+- `cursor_latest`, `cursor_list`, `cursor_show`, `cursor_targets`: existing read-only chat tools
+- `cursor_peers`: lists open Cursor agent chats across windows and workspaces
+- `cursor_message`: sends an exact human-approved message to one peer returned by `cursor_peers`
+- `cursor_send`: the lower-level send tool for current, new, UI, CDP, or headless chats
+- Approval, question, decision, and summary tools used by Away mode
+
+`cursor_message` and `cursor_send` require `confirm: true`, which means the calling agent showed the human the full message and exact target and received an explicit yes. `dry_run: true` works without confirmation. Both return `structuredContent.exit_code`.
 
 It speaks MCP over stdio and supports protocol versions 2025-11-25 back to 2024-11-05.
 

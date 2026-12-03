@@ -71,6 +71,8 @@ ROWS = [
                             "tool_input": {"q": "cat ~/.grok-cursor/mode"}, "conversation_id": CID}, "deny"),
     ("beforeMCPExecution", {"tool_name": "cursor_send", "mcp_server_name": "grok-cursor",
                             "tool_input": {"prompt": "hi"}, "conversation_id": CID}, "deny"),
+    ("beforeMCPExecution", {"tool_name": "cursor_message", "mcp_server_name": "grok-cursor",
+                            "tool_input": {"to": "peer", "message": "hi"}, "conversation_id": CID}, "deny"),
 ]
 
 class GateBase(unittest.TestCase):

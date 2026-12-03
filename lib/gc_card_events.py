@@ -1,9 +1,10 @@
 """Watcher card pings and stall detection. Read-only: nothing here clicks.
 
 approval_needed stays the run-card (and unknown-card) event, with card_id, kind,
-options, risk, and suggest_always. Question and plan cards get their own events.
-Edit rows are identified and never pinged. A busy composer with no transcript
-growth emits chat_stalled once per quiet stretch.
+options, risk, and suggest_always. Question, plan, and edit/Accept-Reject cards
+get their own events. Resolved edit rows (applied / no live buttons) are still
+ignored. A busy composer with no transcript growth emits chat_stalled once per
+quiet stretch.
 """
 import gc_risk
 import gc_send
@@ -15,15 +16,20 @@ def open_cards(cards):
 
 
 def pick_card(cards):
-    """First card that is not an edit row or already resolved. None when nothing is waiting."""
-    for card in open_cards(cards):
+    """First waiting card. Prefer run/question/plan over edit so blocking UI wins;
+    if only Accept/Reject edit rows are open, return the first of those."""
+    waiting = open_cards(cards)
+    for card in waiting:
         if card.get("kind") != "edit":
             return card
-    return None
+    for card in waiting:
+        if card.get("kind") == "edit":
+            return card
+    return waiting[0] if waiting else None
 
 
 def tracked_command(cards):
-    """Dedup key. None = edits only (do not ping). '' = badge with no card text."""
+    """Dedup key. None = nothing to ping (resolved/empty). '' = badge with no card text."""
     if not cards:
         return ""
     card = pick_card(cards)
@@ -39,7 +45,7 @@ def event_name(card):
     if kind == "plan":
         return "plan_needed"
     if kind == "edit":
-        return ""
+        return "edit_needed"
     return "approval_needed"
 
 
@@ -63,10 +69,12 @@ def stall_seconds(cfg):
 
 
 def approval_payload(cid, info, name, workspace, now, redact):
-    """Ping dict, or None when the only cards are edits."""
+    """Ping dict for a waiting on-screen card, or None when nothing needs a click."""
     cards = info.get("cards") or []
     waiting = open_cards(cards)
     card = pick_card(cards)
+    # All listed cards resolved (e.g. applied edits) → stay quiet.
+    # Empty cards list still allows a badge-only ping (background tab).
     if cards and card is None:
         return None
     cmd = gc_send.norm(card.get("command")) if card else ""
@@ -92,7 +100,7 @@ def approval_payload(cid, info, name, workspace, now, redact):
         "kind": (card or {}).get("kind") or "",
         "options": list((card or {}).get("options") or []),
         "risk": risk,
-        "suggest_always": risk == "low",
+        "suggest_always": risk == "low" and (card or {}).get("kind") != "edit",
         "timestamp": now,
         "cdp_down": False,
     }

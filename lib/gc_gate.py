@@ -239,7 +239,7 @@ def in_dev_root(payload, home):
     return True
 
 def _is_cursor_send(payload):
-    if str(payload.get("tool_name") or "") != "cursor_send":
+    if str(payload.get("tool_name") or "") not in ("cursor_send", "cursor_message"):
         return False
     hay = " ".join(str(payload.get(k) or "") for k in ("mcp_server_name", "command", "url"))
     return "grok-cursor" in hay or "grok_cursor" in hay
